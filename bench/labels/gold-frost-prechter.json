@@ -1,0 +1,12 @@
+{
+  "symbol": "Gold (monthly average price, datasets/gold-prices on GitHub, ODC-PDDL; fetched, not committed)",
+  "source": "A.J. Frost & R.R. Prechter, Elliott Wave Principle, section 6.3 'Gold' (text read 2026-12-16 at silverpipss-organization.gitbook.io, a reproduction of the book chapter). Facts recorded in our own words: the free-market rise began from $35 in January 1970; wave III peaked at $125; wave V made the orthodox top at $179.50 on April 3, 1974; the following correction was an A-B-C with B peaking on the last trading day of 1974 near $197 and C bottoming at $103.50 in late August 1976; wave A was about $51 long.",
+  "caveat": "Two months are price-derived, not stated: III = 1973-07 (the 1973 rally top near $125) and A = 1974-07 (179.50 - 51 = about 128.5; July 1974 is the low month). Data are monthly averages, so intramonth extremes are smoothed. Cutoff rule as in wti-ewf-2021.json (last pivot + 18 months, before the book's 1978 publication).",
+  "quality": "B: method authors, book text dates most pivots; two months price-derived; monthly averages only.",
+  "degrees": [
+    { "name": "impulse", "pivots": [["0","1970-01","l"],["3","1973-07","h"],["5","1974-04","h"]] },
+    { "name": "abc", "pivots": [["0","1974-04","h"],["A","1974-07","l"],["B","1974-12","h"],["C","1976-08","l"]] }
+  ],
+  "snapMonths": 1,
+  "cutoffs": { "from": "1973-09", "to": "1978-02", "stepMonths": 1 }
+}

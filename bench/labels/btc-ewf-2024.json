@@ -1,0 +1,12 @@
+{
+  "symbol": "Bitcoin (daily OHLC; Zielak (mczielinski), Bitcoin Historical Data, Kaggle, CC BY-SA 4.0), monthly bars",
+  "source": "ElliottWave-Forecast.com video blog 'BTCUSD (Bitcoin) makes new all time high, what's next', author Daud Bhatti, published 2024-05-07, https://elliottwave-forecast.com/video-blog/btcusd-bitcoin-new-time-high-next-target/ (read 2026-12-16). Facts recorded in our own words: an expanded flat ended in November 2022; wave ((1)) ended at 31035 and ((2)) at 24920; inside ((3)), (1) ended at 49048, (2) at 38505, (3) at 73794 on 2024-03-14 and (4) at 56500 on 2024-05-01.",
+  "caveat": "The text dates only (3), (4) and the November 2022 start. The other months come from price: each stated price equals one daily extreme in the data exactly (31035 high on 2023-04-14, 24920 low on 2023-09-11). (1) and (2) of ((3)) both fall in January 2024 and cannot be told apart on monthly bars, so they are left out. Cutoffs from the first month with two known pivots to publication.",
+  "quality": "B: named analyst at an Elliott firm, dated publication, prices match the data to the dollar; months mostly price-derived.",
+  "degrees": [
+    { "name": "primary", "pivots": [["0","2022-11","l"],["1","2023-04","h"],["2","2023-09","l"]] },
+    { "name": "intermediate", "pivots": [["0","2023-09","l"],["3","2024-03","h"],["4","2024-05","l"]] }
+  ],
+  "snapMonths": 0,
+  "cutoffs": { "from": "2023-06", "to": "2024-05", "stepMonths": 1 }
+}
