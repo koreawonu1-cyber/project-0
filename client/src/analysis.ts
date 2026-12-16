@@ -14206,10 +14206,6 @@ export function nestedChildCount(
   // (직전 구조, unexplained move beyond 1.5x threshold) never yields:
   // that swap is what previously turned the reference into a dead
   // structure contradicting the parent leg.
-  // Experiment (round 8): a free count that only re-counts the parent
-  // structure never replaces an existing nested count.
-  const dupOfParent = (free: ElliottResult) =>
-    Boolean((globalThis as any).__EW_FLAGS?.noAgreeYield) && agreesWithParent(free, parent);
   const freeNotStale = (free: ElliottResult) =>
     free.staleBars < 15 &&
     free.unexplainedMovePct <= free.thresholdPct * 1.5 &&
@@ -14274,7 +14270,6 @@ export function nestedChildCount(
       const free = elliott(childBars, sensitivity, { fineBars });
       if (
         free &&
-        !dupOfParent(free) &&
         free.points.length >= 6 &&
         freeNotStale(free) &&
         free.score >= constrained.score + 15 &&
@@ -14313,7 +14308,6 @@ export function nestedChildCount(
     if (
       free &&
       freeLive &&
-      !dupOfParent(free) &&
       free.points.length >= 4 &&
       free.score >= constrained.score + 8
     ) {
@@ -14326,7 +14320,6 @@ export function nestedChildCount(
     // 86-95). Stale free counts still never yield.
     if (
       free &&
-      !dupOfParent(free) &&
       free.points.length >= 6 &&
       freeNotStale(free) &&
       free.score >= constrained.score + 20 &&
