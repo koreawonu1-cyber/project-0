@@ -1,0 +1,37 @@
+{
+  "symbol": "Dow Jones Industrial Average (daily closes, github.com/fja05680/dow-sp500-100-years DJA.csv, MeasuringWorth source; build with bench/real-prep.sh, run with RL_DAILY=1)",
+  "source": "A.J. Frost & R.R. Prechter, Elliott Wave Principle, ch.5 'The Supercycle Wave From 1932' (counted on the Dow): 'Wave I: 1932 to 1937', 'Wave II: 1937 to 1942', 'Wave III: 1942 to 1965(6)', 'Wave IV: 1965(6) to 1974' (January 1966 start in the double-three reading; final decline January 1973 to December 1974). Text read 2026-12-16 at silverpipss-organization.gitbook.io (reproduction of the book chapter). Months snapped to the Dow monthly extreme within +-3 months.",
+  "caveat": "Cycle degree only, one published count, years from the book with the months of the well-known Dow turning points. Reference only, not an acceptance criterion.",
+  "degrees": [
+    {
+      "name": "cycle",
+      "pivots": [
+        [
+          "0",
+          "1932-07"
+        ],
+        [
+          "1",
+          "1937-03"
+        ],
+        [
+          "2",
+          "1942-04"
+        ],
+        [
+          "3",
+          "1966-01"
+        ],
+        [
+          "4",
+          "1974-12"
+        ]
+      ]
+    }
+  ],
+  "cutoffs": {
+    "from": "1967-01",
+    "to": "1980-12",
+    "stepMonths": 3
+  }
+}

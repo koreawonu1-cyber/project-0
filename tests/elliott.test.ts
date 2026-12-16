@@ -891,7 +891,9 @@ describe("synthetic Elliott structures", () => {
       dec.placebo.meanExcess * 2,
       9,
     );
-  });
+  // 15s: the 1600-bar walk-forward runs ~3.8s -> ~5.5s since the
+  // merged-candidate cap went 1200 -> 3000 (bench/RESULTS.md).
+  }, 15000);
 
   test("decomposition verdict follows pre-registered thresholds", () => {
     const row = (

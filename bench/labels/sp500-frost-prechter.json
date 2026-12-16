@@ -1,0 +1,10 @@
+{
+  "symbol": "S&P 500 (monthly average, Shiller data via github.com/datasets/s-and-p-500)",
+  "source": "A.J. Frost & R.R. Prechter, Elliott Wave Principle (1978): Cycle waves I (1932-1937), II (1937-1942), III (1942-1966) with Primary subwaves 1946, 1949, 1956, 1957. Counted on the DJIA in the book; dates applied to S&P 500 monthly averages and snapped to the monthly extreme within +-3 months.",
+  "caveat": "One published expert count, monthly averages (no intramonth highs/lows), DJIA dates on the S&P. Reference only, not an acceptance criterion.",
+  "degrees": [
+    { "name": "cycle", "pivots": [["0","1932-06"],["1","1937-03"],["2","1942-04"],["3","1966-01"]] },
+    { "name": "primary-in-III", "pivots": [["0","1942-04"],["1","1946-05"],["2","1949-06"],["3","1956-07"],["4","1957-12"],["5","1966-01"]] }
+  ],
+  "cutoffs": { "from": "1950-01", "to": "1965-10", "stepMonths": 3 }
+}

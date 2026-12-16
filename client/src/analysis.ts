@@ -1910,6 +1910,8 @@ export interface ElliottResult {
    *  + magnitude + completeness - weak-fit cliff). */
   scoreParts: {
     rule: number;
+    /** Rule fit's contribution to the ranking total (rule x weight). */
+    ruleRank: number;
     recency: number;
     magnitude: number;
     completeness: number;
@@ -3223,6 +3225,47 @@ export function analyzeLeg(
       complex = false;
     } else if (diff < -0.12) {
       motiveLegs = null;
+    } else if (
+      // Tie zone: the two readings fit equally well at this degree, so
+      // let the next degree down decide. A real motive leg subdivides
+      // 5-3-5-3-5 and a real corrective leg 3-3-5 / 5-3-5; whichever
+      // reading's own legs subdivide more consistently (depth-2 grade
+      // verified > partial > unchecked > contradicted, and at least
+      // partial) wins. Equal grades stay honestly undecided. Bench
+      // round 4 (bench/PREREG.md): on the textbook-subdivision holdout
+      // 4001-4300, F1 +0.033 (CI +0.022..+0.042), repaint12 -1.7%p.
+      correctiveLegs != null &&
+      correctivePivots &&
+      depth < 1 &&
+      (() => {
+        const rk = (d: LegAnalysis["deep"]) =>
+          d === "verified" ? 3 : d === "partial" ? 2 : d === "unchecked" ? 1 : 0;
+        const dm = rk(
+          motiveDeep ??
+            deepGrade(
+              slice,
+              motiveGrouped ?? motivePivots ?? [],
+              ["motive", "corrective", "motive", "corrective", "motive"],
+              movePct,
+              depth,
+            ),
+        );
+        const dc = rk(
+          deepGrade(slice, correctivePivots, ["either", "corrective", "motive"], movePct, depth),
+        );
+        if (dm > dc && dm >= 2) {
+          correctiveLegs = null;
+          complex = false;
+          return true;
+        }
+        if (dc > dm && dc >= 2) {
+          motiveLegs = null;
+          return true;
+        }
+        return false;
+      })()
+    ) {
+      // resolved by depth-2 subdivision consistency
     } else {
       return done({
         legs: motiveLegs,
@@ -4425,11 +4468,38 @@ function subdivisionTerm(
   return Math.round(base * summary.coverage - (1 - summary.coverage) * 6);
 }
 
+/**
+ * Ranking weights calibrated against labeled counts (bench/, pre-
+ * registered holdout A/B 2026-12-16, bench/PREREG.md). On 300
+ * held-out synthetic structures with known counts, rule fit at full
+ * weight plus the live-recency bonus and the per-point completeness
+ * credit picked lower-degree recounts of the latest leg over the
+ * correct count (the correct count was in the candidate pool at
+ * 93% of cutoffs but ranked first far less often). Rule x0.5,
+ * recency x0.25, completeness x0 raised count F1 0.417 -> 0.459
+ * (paired 95% CI +0.035..+0.050) and cut 12-bar repaint 2.0%p.
+ * Magnitude, resolution, weak-fit cliff, merge and subdivision
+ * terms keep weight 1 (their earlier halving tests were rejected).
+ */
+const RANK_W_RULE = 0.5;
+const RANK_W_RECENCY = 0.25;
+const RANK_W_COMPLETENESS = 0;
+
+/** Merged-pivot candidates scored per scan. 1200 -> 3000 (pre-
+ *  registered holdout A/B 2026-12-16): at 1200 a near-exact count
+ *  was missing from the pool at 7% of cutoffs (2.6% at 3000+); 12-bar
+ *  repaint 40.2% -> 34.9% (paired 95% CI -6.0..-4.2%p), count F1
+ *  +0.006. Cost: +15% on the synthetic benchmark, +35% on S&P
+ *  monthly windows, up to ~+50% on a 1600-bar random-walk
+ *  walk-forward. */
+const MERGED_SEQ_CAP = 3000;
+
 /** Ranking total decomposition. Every component is exposed so the
- *  displayed 순위값 can be re-added by hand: rule + recency +
- *  magnitude + completeness + weak-fit cliff + resolution penalty.
- *  (The panel once showed only recency/magnitude, leaving most of
- *  the gap between 적합 and 순위값 unexplained.) */
+ *  displayed 순위값 can be re-added by hand: ruleRank (rule fit x
+ *  RANK_W_RULE) + recency + magnitude + completeness + weak-fit
+ *  cliff + resolution penalty + merge + subdivision. recency and
+ *  completeness are stored already weighted. `rule` stays the raw
+ *  rule-fit score shown as 규칙 적합. */
 function rankParts(
   ruleScore: number,
   recency: number,
@@ -4441,9 +4511,11 @@ function rankParts(
 ): ElliottResult["scoreParts"] {
   const parts = {
     rule: ruleScore,
-    recency: Math.round(recency),
+    ruleRank: Math.round(ruleScore * RANK_W_RULE * 10) / 10,
+    recency: Math.round(recency * RANK_W_RECENCY),
     magnitude: Math.round(magnitude),
-    completeness: Math.round((pointCount - 2) * 1.25 * 10) / 10,
+    completeness:
+      Math.round((pointCount - 2) * 1.25 * RANK_W_COMPLETENESS * 10) / 10,
     weakCliff: -Math.max(0, 35 - ruleScore) * 1.5,
     resolution: -Math.round(resolutionPenalty(resolutionMult) * 10) / 10,
     // Each merged leg is an extra interpretive step (skipped pivots
@@ -4457,7 +4529,7 @@ function rankParts(
     total: 0,
   };
   parts.total = Math.round(
-    parts.rule +
+    parts.ruleRank +
       parts.recency +
       parts.magnitude +
       parts.completeness +
@@ -5866,6 +5938,18 @@ function containedInLeg(
     Math.abs(lp(origin.price) - lp(leg.startPrice)) <=
     Math.max(legLog * 0.15, 0.04);
   if (!nearStartTime && !nearStartPrice) return false;
+  // A subdivision of a parent wave starts where that wave starts.
+  // Letting the child origin float anywhere in the first 30% of the
+  // leg made the displayed weekly count re-anchor between cutoffs
+  // while the monthly parent was unchanged: on public daily histories
+  // (Dow, S&P, WTI, Brent, BTC) child counts starting >10 weeks after
+  // the leg start repainted 35-68% of the time over 12 weeks vs 4-19%
+  // at the start. Requiring the origin at the leg start (one parent
+  // bar + a week, price within the existing tolerance) cut true
+  // repaint12 of the reference count 45.5% -> 40.7% on the held-out
+  // series (bench/PREREG.md round 6).
+  const tolT = (leg.startToleranceSec ?? 3600) + 7 * 86400;
+  if (originT > leg.startT + tolT || !nearStartPrice) return false;
   // 0.5x the leg: a running/expanding triangle child legitimately
   // overshoots the parent leg's start (B/D beyond it), and the
   // parent leg's endPrice is only the current provisional extreme,
@@ -5996,7 +6080,7 @@ function scanImpulse(
     for (const { seq, mult, live } of rankMergedSeqs(
       collected,
       bars.length,
-      1200,
+      MERGED_SEQ_CAP,
     )) {
       const slice = seq.pivots;
       {
@@ -6025,6 +6109,19 @@ function scanImpulse(
   }
   if (found.length === 0) return null;
   found.sort((a, b) => b.cand.total - a.cand.total);
+  // Benchmark hook (bench/): collects the ranked candidate pool when
+  // a harness sets globalThis.__EW_COLLECT. No effect in the app.
+  const ewCollect = (globalThis as { __EW_COLLECT?: unknown[] }).__EW_COLLECT;
+  if (Array.isArray(ewCollect)) {
+    ewCollect.push(
+      found.map(({ cand }) => ({
+        dir: cand.dir,
+        pts: cand.pivots.map((p, i) => ({ idx: p.idx, label: cand.labels[i] ?? "?", prov: p.provisional })),
+        parts: cand.parts,
+        sub: cand.subdivisions.map((x) => `${x.label}:${x.status}:${x.legs ?? "-"}:${x.detail}`),
+      })),
+    );
+  }
   const bestEntry = found[0];
   if (!bestEntry) return null;
   const best = bestEntry.cand;
