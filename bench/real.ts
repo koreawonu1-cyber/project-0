@@ -37,12 +37,22 @@ const degrees = lab.degrees.map((d: any) => {
   return { name: d.name, pivots: ps };
 });
 console.log(degrees.map((d: any) => d.name + ": " + d.pivots.map((p: any) => p.label + "=" + ym[p.idx]).join(" ")).join("\n"));
-let n = 0, f = 0, pos = 0; const per: string[] = [];
+let n = 0, f = 0, pos = 0, f3 = 0; const per: string[] = [];
+const tIdx = (t: number) => bars.findIndex((b) => b.t >= t);
 for (let k = at(lab.cutoffs.from); k <= at(lab.cutoffs.to); k += lab.cutoffs.stepMonths) {
   const el = elliott(bars.slice(0, k + 1), "normal");
   const s = scoreCut(el, degrees, k);
   n++; f += s.f1; pos += s.posCorrect ? 1 : 0;
+  // Top-3 (primary + first two alternates), the rubric's expert item:
+  // Elliott practice shows a primary count with alternates. Alternate
+  // points carry times only; the last one is treated as provisional.
+  let b3 = s.f1;
+  for (const a of el?.alternates.slice(0, 2) ?? []) {
+    const pts = a.points.map((p, i, arr) => ({ label: p.label, idx: tIdx(p.t), t: p.t, price: p.price, provisional: i === arr.length - 1 }));
+    b3 = Math.max(b3, scoreCut({ ...(el as any), points: pts }, degrees, k).f1);
+  }
+  f3 += b3;
   per.push(ym[k] + " f1=" + s.f1.toFixed(2) + " " + s.degree + " | " + (el ? el.points.map((p) => p.label + "=" + ym[p.idx] + (p.provisional ? "?" : "")).join(" ") : "none"));
 }
 if (process.env.VERBOSE) console.log(per.join("\n"));
-console.log(JSON.stringify({ cutoffs: n, f1: +(f / n).toFixed(3), position: +(pos / n).toFixed(3) }));
+console.log(JSON.stringify({ cutoffs: n, f1: +(f / n).toFixed(3), f1top3: +(f3 / n).toFixed(3), position: +(pos / n).toFixed(3) }));

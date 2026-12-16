@@ -4428,7 +4428,8 @@ function recencyTerms(args: {
  * both a grand impulse (log 0.9) and a recount of its last leg
  * (log 0.29), so size never differentiated the two readings and
  * recency decided alone. Beyond the old saturation point the term
- * now grows logarithmically (+6 per doubling, capped at 24): a
+ * now grows logarithmically (+10 per doubling, capped at 32; Muse
+ * round 11 raised it from +8/28): a
  * structure explaining several times more price movement ranks
  * ahead of its own sub-leg recount, without letting grand-degree
  * counts run away (the resolution penalty still applies).
@@ -4437,7 +4438,7 @@ function magnitudeTerm(moveLog: number, baseThresholdPct: number): number {
   const ratio =
     moveLog / Math.max(0.001, ((baseThresholdPct / 100) * 6));
   if (ratio <= 1) return 14 * Math.max(0, ratio);
-  return Math.min(28, 14 + 8 * Math.log2(ratio));
+  return Math.min(32, 14 + 10 * Math.log2(ratio));
 }
 
 /**
@@ -6080,7 +6081,7 @@ function scanImpulse(
     for (const { seq, mult, live } of rankMergedSeqs(
       collected,
       bars.length,
-      MERGED_SEQ_CAP,
+      Number((globalThis as any).__EW_FLAGS?.seqCap ?? MERGED_SEQ_CAP),
     )) {
       const slice = seq.pivots;
       {
@@ -9145,7 +9146,7 @@ export function referenceCountAt(
   daily: Bar[],
   cutoff: number,
   sensitivity: Sensitivity,
-): { el: ElliottResult | null; fineReplayed: boolean } {
+): { el: ElliottResult | null; fineReplayed: boolean; parent: ElliottResult | null } {
   const wSlice = weekly.slice(0, cutoff + 1);
   const cutoffT = weekly[cutoff]?.t ?? 0;
   const mSlice = monthly.filter((_, i) => {
@@ -9176,7 +9177,7 @@ export function referenceCountAt(
     fine,
     sensitivity,
   );
-  return { el, fineReplayed: fine != null };
+  return { el, fineReplayed: fine != null, parent };
 }
 
 /**
@@ -14266,7 +14267,9 @@ export function nestedChildCount(
     // becomes the primary (see yieldToFree above).
     let alternates = constrained.alternates;
     const notes: string[] = [];
-    if (constrained.score <= 80) {
+    // Round 13 (bench/PREREG.md, adopted): always read the free count so
+    // the other-degree interpretation can stand as an alternate.
+    {
       const free = elliott(childBars, sensitivity, { fineBars });
       if (
         free &&
@@ -14290,6 +14293,24 @@ export function nestedChildCount(
         const injected = injectFreeAlternate(constrained, free);
         alternates = injected.alternates;
         notes.push(injected.note);
+      } else if (
+        free &&
+        free.points.length >= 4 &&
+        (free.direction !== constrained.direction ||
+          Math.abs((free.points[0]?.t ?? 0) - (constrained.points[0]?.t ?? 0)) > 14 * 86400) &&
+        !alternates.some(
+          (a) =>
+            a.direction === free.direction &&
+            Math.abs(a.originT - (free.points[0]?.t ?? 0)) <= 14 * 86400,
+        )
+      ) {
+        // Round 13 (adopted): the reading outside the parent-leg
+        // constraint is the other-degree interpretation Elliott
+        // practice keeps as an alternate, even when it does not fit
+        // better. Total alternates stay at two. Holdout (S&P, Brent,
+        // BTC): rewritten counts already shown as an alternate 53
+        // more, 0 fewer; primary count unchanged.
+        alternates = injectFreeAlternate(constrained, free).alternates.slice(0, 2);
       }
     }
     return wrapNested(constrained, alternates, notes);
