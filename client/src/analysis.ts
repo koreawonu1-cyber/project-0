@@ -6136,19 +6136,8 @@ function scanImpulse(
   const altKeys: { dir: 1 | -1; originIdx: number; lastLabel: string }[] = [];
   const bestOriginIdx = best.pivots[0]?.idx ?? 0;
   const bestLastLabel = best.labels[best.pivots.length - 1] ?? "?";
-  // Alternate slots (measurement flags): altLen ranks the remaining
-  // candidates by total minus altLen per pivot. altFirstKeep keeps the
-  // first slot on the plain ranking and applies the penalty only to the
-  // second. The primary count is unchanged either way.
-  const altLen = Number((globalThis as any).__EW_FLAGS?.altLen ?? 0);
-  const altFirstKeep = !!(globalThis as any).__EW_FLAGS?.altFirstKeep;
-  const penalized = () =>
-    found
-      .slice(1)
-      .map((e, i) => ({ e, i, k: e.cand.total - altLen * e.cand.pivots.length }))
-      .sort((a, b) => b.k - a.k || a.i - b.i)
-      .map((x) => x.e);
-  const tryAdd = ({ cand, ctx: actx }: (typeof found)[number]): void => {
+  for (const { cand, ctx: actx } of found.slice(1)) {
+    if (alternates.length >= 2) break;
     const originIdx = cand.pivots[0]?.idx ?? 0;
     const lastLabel = cand.labels[cand.pivots.length - 1] ?? "?";
     if (
@@ -6156,7 +6145,7 @@ function scanImpulse(
       Math.abs(originIdx - bestOriginIdx) <= 2 &&
       lastLabel === bestLastLabel
     ) {
-      return;
+      continue;
     }
     // A near-prefix of the primary count (same origin, pivots
     // coinciding within a couple of bars except possibly the last
@@ -6171,7 +6160,7 @@ function scanImpulse(
       ).length >=
         cand.pivots.length - 1
     ) {
-      return;
+      continue;
     }
     if (
       altKeys.some(
@@ -6181,25 +6170,10 @@ function scanImpulse(
           k.lastLabel === lastLabel,
       )
     ) {
-      return;
+      continue;
     }
     altKeys.push({ dir: cand.dir, originIdx, lastLabel });
     alternates.push(toAlternate(cand, bars, actx.thresholdPct));
-  };
-  if (altLen > 0 && altFirstKeep) {
-    for (const e of found.slice(1)) {
-      if (alternates.length >= 1) break;
-      tryAdd(e);
-    }
-    for (const e of penalized()) {
-      if (alternates.length >= 2) break;
-      tryAdd(e);
-    }
-  } else {
-    for (const e of altLen > 0 ? penalized() : found.slice(1)) {
-      if (alternates.length >= 2) break;
-      tryAdd(e);
-    }
   }
   return buildImpulseResult(best, alternates, bars, bestEntry.ctx);
 }
