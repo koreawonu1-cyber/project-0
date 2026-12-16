@@ -26,12 +26,16 @@ if (process.env.RL_DAILY) {
 }
 const at = (s: string) => ym.indexOf(s);
 const degrees = lab.degrees.map((d: any) => {
-  const ps = d.pivots.map(([label, m]: [string, string], i: number, arr: any[]) => {
+  const ps = d.pivots.map(([label, m, side]: [string, string, string?], i: number, arr: any[]) => {
     const k = at(m); let best = k;
-    // snap: highs for odd labels in an up count, lows for even
-    const hi = ["1", "3", "5"].includes(label);
+    // snap: highs for odd labels in an up count, lows for even. A third
+    // element "h"/"l" states the side explicitly (needed for down counts
+    // and corrections, where 0 and B are highs). lab.snapMonths narrows
+    // the window when the source dates a pivot to the month.
+    const hi = side ? side === "h" : ["1", "3", "5"].includes(label);
+    const w = lab.snapMonths ?? 3;
     const v = (j: number) => (process.env.RL_DAILY ? (hi ? bars[j]!.h : bars[j]!.l) : bars[j]!.c);
-    for (let j = k - 3; j <= k + 3; j++) if (bars[j] && (hi ? v(j) > v(best) : v(j) < v(best))) best = j;
+    for (let j = k - w; j <= k + w; j++) if (bars[j] && (hi ? v(j) > v(best) : v(j) < v(best))) best = j;
     return { label, idx: best };
   });
   return { name: d.name, pivots: ps };

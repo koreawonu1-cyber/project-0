@@ -1,0 +1,11 @@
+{
+  "symbol": "Dow Jones Industrial Average (daily close), monthly bars",
+  "source": "R.N. Elliott's reading of 1928-1932 as reported by A.J. Frost & R.R. Prechter, Elliott Wave Principle, section 5.2 'Long Term Waves' (text read 2026-12-16 at silverpipss-organization.gitbook.io, a reproduction of the book chapter). Facts recorded in our own words: Elliott put the orthodox top of Supercycle wave (III) in November 1928 with 1929 as an irregular top, measured wave a as the net decline from November 1928 to November 1929, saw a 1930 rally as wave b, and had wave c end at the 1932 low of 41.22 at about 2.618 times wave a.",
+  "caveat": "Secondhand: the authors report Elliott's count and themselves prefer 1929 as the orthodox top. Two months are derived from price, not stated: B = 1930-04 (the text says only '1930'; the 1930 closing high 294.07 is on 1930-04-17) and C = 1932-07 (the text gives the price 41.22, which is the 1932-07-08 close). Check: a = 295.62-198.69, 294.07 - 2.618a = 40.4, near 41.22, so the derived B month fits the stated ratio. Snap window 0 because the source states 0 and A by month. Cutoff rule as in wti-ewf-2021.json.",
+  "quality": "C: founder of the method, but reported secondhand, two of four months price-derived, and a reading the reporting authors reject.",
+  "degrees": [
+    { "name": "abc", "pivots": [["0","1928-11","h"],["A","1929-11","l"],["B","1930-04","h"],["C","1932-07","l"]] }
+  ],
+  "snapMonths": 0,
+  "cutoffs": { "from": "1930-01", "to": "1934-01", "stepMonths": 1 }
+}
