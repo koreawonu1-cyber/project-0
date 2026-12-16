@@ -6136,9 +6136,13 @@ function scanImpulse(
   const altKeys: { dir: 1 | -1; originIdx: number; lastLabel: string }[] = [];
   const bestOriginIdx = best.pivots[0]?.idx ?? 0;
   const bestLastLabel = best.labels[best.pivots.length - 1] ?? "?";
-  // Alternate slots (measurement flag altLen): rank the remaining
-  // candidates by total minus altLen per pivot, primary unchanged.
-  const altLen = Number((globalThis as any).__EW_FLAGS?.altLen ?? 0);
+  // Alternate slots (round 19, adopted): rank the remaining candidates
+  // by total minus 6 per pivot, primary unchanged. Frost & Prechter 2.6
+  // keep the preferred count plus the next-likeliest counts; expert
+  // alternates are simpler (fewer pivots) than the engine's long fits.
+  // Synthetic holdout top-3 F1 0.490 -> 0.621, expert labels 0.175 ->
+  // 0.345, alt cover -1.65%p (user accepted, limit 2%p). bench/PREREG.md.
+  const altLen = Number((globalThis as any).__EW_FLAGS?.altLen ?? 6);
   const altPool =
     altLen > 0
       ? found
