@@ -5908,6 +5908,10 @@ export interface ElliottOptions {
   parentLeg?: ParentLeg;
   /** Finer-timeframe bars used to validate leg subdivisions. */
   fineBars?: Bar[];
+  /** Persistence: the count shown before (origin time + direction).
+   *  If a candidate with that origin is still in the pool (so not
+   *  invalidated) and within `margin` of the best total, it stays. */
+  keep?: { originT: number; dir: 1 | -1; margin: number };
 }
 
 function legKind(label: string): "motive" | "corrective" | "either" {
@@ -6109,6 +6113,17 @@ function scanImpulse(
   }
   if (found.length === 0) return null;
   found.sort((a, b) => b.cand.total - a.cand.total);
+  if (opts.keep && !leg) {
+    const k = opts.keep;
+    const top = found[0]!.cand.total;
+    const j = found.findIndex(
+      ({ cand }) =>
+        cand.dir === k.dir &&
+        Math.abs((bars[cand.pivots[0]?.idx ?? -1]?.t ?? -1e12) - k.originT) <= 40 * 86400 &&
+        cand.total >= top - k.margin,
+    );
+    if (j > 0) found.unshift(...found.splice(j, 1));
+  }
   // Benchmark hook (bench/): collects the ranked candidate pool when
   // a harness sets globalThis.__EW_COLLECT. No effect in the app.
   const ewCollect = (globalThis as { __EW_COLLECT?: unknown[] }).__EW_COLLECT;
@@ -9139,6 +9154,30 @@ export function walkForwardReference(
  * check and the stability readings so both replay the identical
  * count the panel displays.
  */
+/**
+ * Monthly master count with persistence (experiment, round 7): the
+ * count read three completed months earlier is kept while it is still
+ * a live candidate (not invalidated) within KEEP margin of the best.
+ */
+export function masterMonthlyCount(
+  monthly: Bar[],
+  weekly: Bar[] | undefined,
+  sensitivity: Sensitivity,
+): ElliottResult | null {
+  const margin = Number((globalThis as any).__EW_FLAGS?.keepMargin ?? 0);
+  let keep: ElliottOptions["keep"];
+  if (margin > 0 && monthly.length >= 27) {
+    const pm = monthly.slice(0, monthly.length - 3);
+    const endT = monthly[monthly.length - 3]?.t ?? 0;
+    const prev = elliott(pm, sensitivity, {
+      fineBars: weekly?.filter((b) => b.t < endT),
+    });
+    const o = prev?.points[0];
+    if (prev && o) keep = { originT: o.t, dir: prev.direction, margin };
+  }
+  return elliott(monthly, sensitivity, { fineBars: weekly, keep });
+}
+
 export function referenceCountAt(
   weekly: Bar[],
   monthly: Bar[],
@@ -9154,7 +9193,7 @@ export function referenceCountAt(
   });
   const parent =
     mSlice.length >= 24
-      ? elliott(mSlice, sensitivity, { fineBars: wSlice })
+      ? masterMonthlyCount(mSlice, wSlice, sensitivity)
       : null;
   let fine: Bar[] | undefined;
   if (daily.length >= 250) {

@@ -9,7 +9,7 @@
 // than 2 weeks or direction flipped (bench/score.ts isRepaint).
 // ordering: walkForwardReference on consecutive windows (weekly nested
 // in monthly, daily fine replay), summed excess target-first.
-import { elliott, walkForwardReference, referenceCountAt, type Bar } from "../client/src/analysis";
+import { elliott, walkForwardReference, referenceCountAt, masterMonthlyCount, type Bar } from "../client/src/analysis";
 import { readFileSync, writeFileSync } from "node:fs";
 (globalThis as any).__EW_FLAGS = JSON.parse(process.env.EW_FLAGS ?? "{}");
 const [file, out] = [process.argv[2]!, process.argv[3]!];
@@ -56,7 +56,7 @@ for (let cut = START; cut < weekly.length; cut += STEP) {
     if (process.env.RW_DIAG) {
       const cutoffT = wk[wk.length - 1]!.t;
       const mS = mo.filter((_, i) => { const nx = mo[i + 1]; return nx != null && nx.t <= cutoffT + 7 * 86400; });
-      const par = mS.length >= 24 ? elliott(mS, "normal", { fineBars: wk }) : null;
+      const par = mS.length >= 24 ? masterMonthlyCount(mS, wk.filter((b) => b.t <= cutoffT), "normal") : null;
       (globalThis as any).__par = par ? { po: par.points[0]?.t ?? 0, pd: par.direction, pl: par.points.map((p) => p.label).join(""), pts: par.points.map((p) => p.t) } : null;
       (globalThis as any).__elInfo = el ? { lab: el.points.map((p) => p.label).join(""), st: el.nested?.state ?? (el.nested ? "nested?" : "none"), leg: el.nested?.legLabel ?? null, struct: el.nested?.structure ?? null, pt: el.points.map((p) => p.t), sc: el.score, tot: el.scoreParts.total } : null;
     }
