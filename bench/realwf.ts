@@ -76,7 +76,7 @@ for (let cut = START; cut < weekly.length; cut += STEP) {
     }
   } else el = elliott(wk, "normal", { fineBars: fine });
   if (el?.invalidation?.kind === "invalidation" && el.invalidation.violated) violatedShown++;
-  cuts.push({ cut, o: el?.points[0] ? s + el.points[0].idx : null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label).join("") : "", pts: el ? el.points.map((p) => s + p.idx) : [], par: (globalThis as any).__par ?? null, info: (globalThis as any).__elInfo ?? null,
+  cuts.push({ cut, ot: el?.points[0]?.t ?? null, o: el?.points[0] ? s + el.points[0].idx : null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label).join("") : "", pts: el ? el.points.map((p) => s + p.idx) : [], par: (globalThis as any).__par ?? null, info: (globalThis as any).__elInfo ?? null,
     inv: el?.invalidation && el.invalidation.kind === "invalidation" ? { p: el.invalidation.price, bd: el.invalidation.breakDir } : null,
     alts: el ? el.alternates.map((a) => ({ t: a.originT, d: a.direction })) : [], ppts: (globalThis as any).__ppts ?? [] } as any);
 }

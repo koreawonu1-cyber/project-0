@@ -14267,8 +14267,9 @@ export function nestedChildCount(
     // becomes the primary (see yieldToFree above).
     let alternates = constrained.alternates;
     const notes: string[] = [];
-    const altFree = !!(globalThis as any).__EW_FLAGS?.altFree;
-    if (constrained.score <= 80 || altFree) {
+    // Round 13 (bench/PREREG.md, adopted): always read the free count so
+    // the other-degree interpretation can stand as an alternate.
+    {
       const free = elliott(childBars, sensitivity, { fineBars });
       if (
         free &&
@@ -14293,7 +14294,6 @@ export function nestedChildCount(
         alternates = injected.alternates;
         notes.push(injected.note);
       } else if (
-        altFree &&
         free &&
         free.points.length >= 4 &&
         (free.direction !== constrained.direction ||
@@ -14304,10 +14304,12 @@ export function nestedChildCount(
             Math.abs(a.originT - (free.points[0]?.t ?? 0)) <= 14 * 86400,
         )
       ) {
-        // Round 13 (experiment): the reading outside the parent-leg
+        // Round 13 (adopted): the reading outside the parent-leg
         // constraint is the other-degree interpretation Elliott
         // practice keeps as an alternate, even when it does not fit
-        // better. Total alternates stay at two.
+        // better. Total alternates stay at two. Holdout (S&P, Brent,
+        // BTC): rewritten counts already shown as an alternate 53
+        // more, 0 fewer; primary count unchanged.
         alternates = injectFreeAlternate(constrained, free).alternates.slice(0, 2);
       }
     }
