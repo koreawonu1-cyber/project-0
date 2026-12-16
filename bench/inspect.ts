@@ -1,0 +1,16 @@
+import { elliott } from "../client/src/analysis";
+import { makeCase } from "./synth";
+import { scoreCut } from "./score";
+const seed = Number(process.argv[2]); const c = makeCase(seed);
+const cut = Number(process.argv[3]);
+const col: any[] = []; (globalThis as any).__EW_COLLECT = col;
+const el = elliott(c.bars.slice(0, cut + 1), "normal", { fineBars: c.fineBars.slice(0, (cut + 1) * 5) });
+const pool = col[0];
+console.log("truth", c.primary.map((p) => p.label + p.idx).join(" "), "| cut", cut, "len", c.bars.length);
+const leg = c.primary.find((p) => p.idx > cut - 2)!;
+console.log("sub", leg.label, c.sub[leg.label]!.map((p) => p.label + p.idx).join(" "));
+const fmt = (k: any) => k.pts.map((p: any) => p.label + p.idx + (p.prov ? "?" : "")).join(" ") + " | " + ["rule","recency","magnitude","completeness","weakCliff","resolution","merge","subdivision","total"].map((x) => x.slice(0,4) + "=" + k.parts[x]).join(" ");
+const f = (k: any) => scoreCut({ points: k.pts.map((p: any) => ({ ...p, provisional: p.prov })), direction: k.dir } as any, [{ name: "p", pivots: c.primary }], cut).f1;
+pool.slice(0, 5).forEach((k: any, i: number) => console.log(i, f(k).toFixed(2), fmt(k)));
+let bi = 0; pool.forEach((k: any, i: number) => { if (f(k) > f(pool[bi])) bi = i; });
+console.log("oracle rank", bi, f(pool[bi]).toFixed(2), fmt(pool[bi]));

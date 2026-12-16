@@ -6629,10 +6629,10 @@ function WavePanel(props: {
               </p>
             )}
             <p className="num mt-1 text-[11px] leading-4 text-cyan-200/60">
-              순위값 {el.scoreParts.total} = 규칙 적합 {el.scoreParts.rule} · 최근성{" "}
+              순위값 {el.scoreParts.total} = 규칙 적합 {el.scoreParts.rule}의 절반{" "}
+              {el.scoreParts.ruleRank} · 최근성(¼ 반영){" "}
               {el.scoreParts.recency >= 0 ? "+" : ""}
-              {el.scoreParts.recency} · 크기 +{el.scoreParts.magnitude} · 완성도 +
-              {el.scoreParts.completeness}
+              {el.scoreParts.recency} · 크기 +{el.scoreParts.magnitude}
               {el.scoreParts.weakCliff !== 0 &&
                 ` · 약한 적합 감점 ${el.scoreParts.weakCliff}`}
               {el.scoreParts.resolution !== 0 &&
@@ -6761,9 +6761,9 @@ function WavePanel(props: {
                       </span>
                     )}
                     <span className="num block text-xs leading-5 text-[var(--dim)]">
-                      순위 내역: 적합 {a.parts.rule} · 최근성 {a.parts.recency >= 0 ? "+" : ""}
-                      {a.parts.recency} · 크기 +{a.parts.magnitude} · 완성도 +
-                      {a.parts.completeness}
+                      순위 내역: 적합 {a.parts.rule}의 절반 {a.parts.ruleRank} · 최근성(¼){" "}
+                      {a.parts.recency >= 0 ? "+" : ""}
+                      {a.parts.recency} · 크기 +{a.parts.magnitude}
                       {a.parts.weakCliff !== 0 && ` · 약한 적합 ${a.parts.weakCliff}`}
                       {a.parts.resolution !== 0 && ` · 해상도 ${a.parts.resolution}`}
                       {a.parts.merge !== 0 && ` · 병합 ${a.parts.merge}`}
