@@ -28,7 +28,11 @@ function tolFor(pivots: TP[], i: number): number {
 }
 
 /** degrees: full truth lists (all pivots, known or not), named. */
-export function scoreCut(el: ElliottResult | null, degrees: { name: string; pivots: TP[] }[], cutoff: number): CutScore {
+/** originAny: the truth's origin ("0") matches an engine pivot at that
+ *  bar whatever its label. Expert labels mark only where a count starts;
+ *  the label of that point belongs to the larger degree the expert did
+ *  not state (a correction's start is the engine's "5" or "B"...). */
+export function scoreCut(el: ElliottResult | null, degrees: { name: string; pivots: TP[] }[], cutoff: number, originAny = false): CutScore {
   const known = cutoff - 2;
   if (!el) return { f1: 0, precision: 0, recall: 0, exact: false, posCorrect: false, degree: "-", hasCount: false };
   const eng = el.points.filter((p) => !p.provisional);
@@ -42,7 +46,7 @@ export function scoreCut(el: ElliottResult | null, degrees: { name: string; pivo
     for (const i of kIdx) {
       const p = deg.pivots[i]!;
       const tol = tolFor(deg.pivots, i);
-      const j = eng.findIndex((e, jj) => !used.has(jj) && e.label === p.label && Math.abs(e.idx - p.idx) <= tol);
+      const j = eng.findIndex((e, jj) => !used.has(jj) && (e.label === p.label || (originAny && i === 0)) && Math.abs(e.idx - p.idx) <= tol);
       if (j >= 0) { tp++; used.add(j); }
     }
     const precision = eng.length ? tp / eng.length : 0;

@@ -1,0 +1,11 @@
+{
+  "symbol": "Bitcoin (daily OHLC; Zielak (mczielinski), Bitcoin Historical Data, Kaggle, CC BY-SA 4.0), monthly bars",
+  "source": "QCP Capital market insights team, as reported by CoinDesk (Omkar Godbole), 2023-02-23, https://www.coindesk.com/markets/2023/02/23/bitcoin-stuck-in-bearish-elliott-wave-pattern-despite-47-rally-crypto-trading-firm-says (read 2026-12-16). Facts recorded in our own words: a five-wave decline from the November 2021 record high near 69000; wave 1 to about 39000 in January 2022, wave 2 rebound to about 48000 in March 2022, wave 3 to the 15480 low in November 2022, wave 4 rally in 2023 still under way.",
+  "caveat": "A crypto options trading firm's count relayed by a news site, not an Elliott specialist's own publication. Months as stated. A down impulse, so 0, 2 and 4 are highs.",
+  "quality": "C: firm count reported secondhand; months stated, prices approximate.",
+  "degrees": [
+    { "name": "down5", "pivots": [["0","2021-11","h"],["1","2022-01","l"],["2","2022-03","h"],["3","2022-11","l"]] }
+  ],
+  "snapMonths": 1,
+  "cutoffs": { "from": "2022-03", "to": "2023-02", "stepMonths": 1 }
+}

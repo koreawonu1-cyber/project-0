@@ -1,0 +1,11 @@
+{
+  "symbol": "WTI crude oil (daily close, bench/real-prep data), monthly bars",
+  "source": "ElliottWave-Forecast.com, article on the United States Oil Fund (USO) long-term cycles, sign-off by Lewis Jones, published 2021-10-26, https://elliottwave-forecast.com/stock-market/uso-united-states-oil-fund-long-term-cycles-elliott-wave-analysis/ (read 2026-12-16). Facts recorded in our own words: wave a fell in five waves from the October 2018 high to the December 2018 low, wave b bounced from December 2018 and failed in April 2019, wave c made new lows in April 2020 and completed the decline. The text dates pivots to the month only.",
+  "caveat": "Count drawn on USO (an ETF holding front-month WTI futures); applied here to WTI spot closes, which turn in the same months. Correction degree is not named in the text. The 2020-04-20 WTI close of -36.98 is dropped before building bars (log scale needs positive prices), so the April 2020 low is the next lowest close. Cutoffs run from the first month with two known pivots to the earlier of publication or 18 months after the last pivot (pre-registered rule, same for every new set).",
+  "quality": "B: named firm and analyst, dated publication, four month-dated pivots from text; one market only.",
+  "degrees": [
+    { "name": "abc", "pivots": [["0","2018-10","h"],["A","2018-12","l"],["B","2019-04","h"],["C","2020-04","l"]] }
+  ],
+  "snapMonths": 1,
+  "cutoffs": { "from": "2019-02", "to": "2021-10", "stepMonths": 1 }
+}
