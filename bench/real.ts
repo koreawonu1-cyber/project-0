@@ -45,7 +45,8 @@ let n = 0, f = 0, pos = 0, f3 = 0; const per: string[] = [];
 const tIdx = (t: number) => bars.findIndex((b) => b.t >= t);
 for (let k = at(lab.cutoffs.from); k <= at(lab.cutoffs.to); k += lab.cutoffs.stepMonths) {
   const el = elliott(bars.slice(0, k + 1), "normal");
-  const s = scoreCut(el, degrees, k);
+  const OA = process.env.RL_ORIGIN_ANY === "1";
+  const s = scoreCut(el, degrees, k, OA);
   n++; f += s.f1; pos += s.posCorrect ? 1 : 0;
   // Top-3 (primary + first two alternates), the rubric's expert item:
   // Elliott practice shows a primary count with alternates. Alternate
@@ -53,7 +54,7 @@ for (let k = at(lab.cutoffs.from); k <= at(lab.cutoffs.to); k += lab.cutoffs.ste
   let b3 = s.f1;
   for (const a of el?.alternates.slice(0, 2) ?? []) {
     const pts = a.points.map((p, i, arr) => ({ label: p.label, idx: tIdx(p.t), t: p.t, price: p.price, provisional: i === arr.length - 1 }));
-    b3 = Math.max(b3, scoreCut({ ...(el as any), points: pts }, degrees, k).f1);
+    b3 = Math.max(b3, scoreCut({ ...(el as any), points: pts }, degrees, k, OA).f1);
   }
   f3 += b3;
   per.push(ym[k] + " f1=" + s.f1.toFixed(2) + " " + s.degree + " | " + (el ? el.points.map((p) => p.label + "=" + ym[p.idx] + (p.provisional ? "?" : "")).join(" ") : "none"));
