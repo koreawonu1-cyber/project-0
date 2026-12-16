@@ -158,6 +158,33 @@ export function makeCase(seed: number): SynthCase {
   anchors.push({ t: off + prefixLen * 0.55, q: pre * 0.35 + U(0.05, 0.15) * w1 });
   anchors.push({ t: off + prefixLen * 0.75, q: pre * 0.45 });
   anchors.push({ t: off + prefixLen, q: 0 });
+  // Benchmark v5 (SYNTH_DEPTH=2): v1-v4 have structure at two degrees
+  // only (primary legs and their subwaves); below that is noise, so a
+  // wrong-degree recount built from subwaves always shows legs whose
+  // own subdivision "cannot be checked", which real (fractal) prices do
+  // not. v5 subdivides every subwave once more (5 waves in textbook
+  // proportions for motive subwaves 1/3/5/A/C, 3 for 2/4/B) from its
+  // own stream. Price levels of the primary and sub degrees are
+  // unchanged, the noise scale is still set by the sub-degree moves.
+  const deep = (globalThis as any).process?.env?.SYNTH_DEPTH === "2";
+  const r5 = rng(seed * 1597334677 + 5);
+  const U5 = (a: number, b: number) => a + (b - a) * r5();
+  const LU5 = (a: number, b: number) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * r5());
+  const tb5 = (u: (a: number, b: number) => number) => {
+    const s1 = 1, s2 = u(0.382, 0.786);
+    const ext5 = u(0, 1) < 0.3;
+    const s3 = ext5 ? u(1.0, 1.618) : u(1.618, 2.618);
+    const top3 = s1 - s2 + s3;
+    const s4 = Math.min(u(0.236, 0.5) * s3, top3 - 1.05);
+    const s5 = ext5 ? u(1.272, 1.618) * s3 : Math.min(u(0.618, 1.0), 0.95 * s3);
+    const lv = [0, s1, s1 - s2, top3, top3 - s4, top3 - s4 + s5];
+    return lv.map((x) => x / lv[5]!);
+  };
+  const zz3 = (u: (a: number, b: number) => number) => {
+    const a = u(0.55, 0.9);
+    return [0, a, a - u(0.38, 0.75) * a, 1];
+  };
+  const deepAnchors: { t: number; q: number }[] = deep ? anchors.slice() : [];
   const primary: TruthPivot[] = [{ label: "0", idx: off + prefixLen, q: 0 }];
   const sub: Record<string, TruthPivot[]> = {};
   let t = off + prefixLen;
@@ -170,7 +197,21 @@ export function makeCase(seed: number): SynthCase {
     for (let j = 1; j < fr.length; j++) {
       const tt = t + durs[i]! * tf[j]!;
       const q = a + (b - a) * fr[j]!;
+      if (deep) {
+        // Benchmark v5: subdivide this sub-degree leg once more.
+        const prev = anchors[anchors.length - 1]!;
+        const subMotive = MOTIVE.has(sl[j]!) || sl[j] === "A" || sl[j] === "C";
+        const lv = subMotive ? tb5(U5) : zz3(U5);
+        const tw = lv.slice(1).map(() => LU5(0.5, 2.0));
+        const ts = tw.reduce((x, y) => x + y, 0);
+        let acc = 0;
+        for (let k = 1; k < lv.length - 1; k++) {
+          acc += tw[k - 1]! / ts;
+          deepAnchors.push({ t: prev.t + (tt - prev.t) * acc, q: prev.q + (q - prev.q) * lv[k]! });
+        }
+      }
       anchors.push({ t: tt, q });
+      if (deep) deepAnchors.push({ t: tt, q });
       subPiv.push({ label: sl[j]!, idx: Math.round(tt), q });
     }
     t += durs[i]!;
@@ -182,6 +223,7 @@ export function makeCase(seed: number): SynthCase {
   let minMove = Infinity;
   for (let i = 1; i < anchors.length; i++) minMove = Math.min(minMove, Math.abs(anchors[i]!.q - anchors[i - 1]!.q));
   const noiseK = U(0.08, 0.3);
+  const path = deep ? deepAnchors : anchors;
   const fineN = total * FINE;
   const fq: number[] = [];
   let seg = 1;
@@ -189,8 +231,8 @@ export function makeCase(seed: number): SynthCase {
   let bridge = 0;
   for (let k = 0; k <= fineN; k++) {
     const tc = k / FINE;
-    while (seg < anchors.length - 1 && tc > anchors[seg]!.t) { seg++; bridge = 0; }
-    const A0 = anchors[seg - 1]!; const A1 = anchors[seg]!;
+    while (seg < path.length - 1 && tc > path[seg]!.t) { seg++; bridge = 0; }
+    const A0 = path[seg - 1]!; const A1 = path[seg]!;
     const u = Math.min(1, Math.max(0, (tc - A0.t) / Math.max(1e-9, A1.t - A0.t)));
     const segFine = Math.max(1, (A1.t - A0.t) * FINE);
     bridge += gauss() * (noiseK * minMove) / Math.sqrt(segFine);
