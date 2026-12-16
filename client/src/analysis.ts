@@ -9146,7 +9146,7 @@ export function referenceCountAt(
   daily: Bar[],
   cutoff: number,
   sensitivity: Sensitivity,
-): { el: ElliottResult | null; fineReplayed: boolean } {
+): { el: ElliottResult | null; fineReplayed: boolean; parent: ElliottResult | null } {
   const wSlice = weekly.slice(0, cutoff + 1);
   const cutoffT = weekly[cutoff]?.t ?? 0;
   const mSlice = monthly.filter((_, i) => {
@@ -9177,7 +9177,7 @@ export function referenceCountAt(
     fine,
     sensitivity,
   );
-  return { el, fineReplayed: fine != null };
+  return { el, fineReplayed: fine != null, parent };
 }
 
 /**
