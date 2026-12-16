@@ -80,7 +80,31 @@ export function makeCase(seed: number): SynthCase {
   }
 
   // Sub-degree subdivision of each leg (in the same up frame).
+  // Benchmark v4 (SYNTH_SUB=textbook): v1-v3 build every sub-degree
+  // motive leg as a small 1-2-3-4 followed by a fifth wave covering
+  // 60-75% of the leg, so the "5-wave" legs are really extended-fifth
+  // shapes whose first four subwaves vanish under noise; the engine's
+  // leg analysis read only 34% of them as motive (bench/subleg.ts).
+  // v4 draws textbook proportions from its own stream: wave 3 extended
+  // in 70% of legs (1.618-2.618 x wave 1), otherwise an extended fifth;
+  // wave 2 retraces 38-79% of 1, wave 4 24-50% of 3 without overlap.
+  const textbook = (globalThis as any).process?.env?.SYNTH_SUB === "textbook";
+  const r4 = rng(seed * 2246822519 + 3);
+  const U4 = (a: number, b: number) => a + (b - a) * r4();
   const subFr = (motive: boolean) => {
+    if (motive && textbook) {
+      const s1 = 1;
+      const s2 = U4(0.382, 0.786) * s1;
+      const ext5 = r4() < 0.3;
+      const s3 = ext5 ? U4(1.0, 1.618) * s1 : U4(1.618, 2.618) * s1;
+      let s4 = U4(0.236, 0.5) * s3;
+      const top3 = s1 - s2 + s3;
+      s4 = Math.min(s4, top3 - s1 - 0.05 * s1);
+      const s5 = ext5 ? U4(1.272, 1.618) * s3 : Math.min(U4(0.618, 1.0) * s1, 0.95 * s3);
+      const lv = [0, s1, s1 - s2, top3, top3 - s4, top3 - s4 + s5];
+      const end = lv[5]!;
+      return { fr: lv.map((x) => x / end), lab: ["0", "1", "2", "3", "4", "5"] };
+    }
     if (motive) {
       const a1 = U(0.15, 0.3);
       const a2 = a1 - U(0.4, 0.7) * a1;
@@ -108,13 +132,35 @@ export function makeCase(seed: number): SynthCase {
   const anchors: { t: number; q: number }[] = [];
   // Prior decline into the origin so 0 is a genuine extreme.
   const pre = U(0.6, 1.0) * w1;
-  anchors.push({ t: 0, q: pre });
-  anchors.push({ t: prefixLen * 0.55, q: pre * 0.35 + U(0.05, 0.15) * w1 });
-  anchors.push({ t: prefixLen * 0.75, q: pre * 0.45 });
-  anchors.push({ t: prefixLen, q: 0 });
-  const primary: TruthPivot[] = [{ label: "0", idx: prefixLen, q: 0 }];
+  // Benchmark v3 (SYNTH_PRIOR=1): v1/v2 start the chart 60 bars before
+  // the labeled origin, so the oldest swing on the chart is almost
+  // always the true wave 0 and any "prefer the older/larger origin"
+  // rule scores as a win. v3 prepends 120-260 bars of earlier swings
+  // (own random stream, price structure after the origin unchanged)
+  // whose lows stay above the origin, so 0 remains the major low but
+  // is no longer the chart's first pivot.
+  const prior = (globalThis as any).process?.env?.SYNTH_PRIOR === "1";
+  const r3 = rng(seed * 69069 + 11);
+  const U3 = (a: number, b: number) => a + (b - a) * r3();
+  const off = prior ? Math.round(U3(120, 260)) : 0;
+  if (prior) {
+    const nSw = Math.max(3, Math.round(off / U3(18, 40)));
+    let q = pre + U3(0.2, 0.9) * w1;
+    anchors.push({ t: 0, q });
+    for (let k = 1; k < nSw; k++) {
+      const up = k % 2 === 1 ? r3() < 0.5 : !(anchors[k - 1]!.q > (anchors[k - 2]?.q ?? 0));
+      const mag = U3(0.3, 1.2) * w1;
+      q = up ? q + mag : Math.max(0.25 * w1, q - mag);
+      anchors.push({ t: (off * k) / nSw + U3(-0.2, 0.2) * (off / nSw), q });
+    }
+  }
+  anchors.push({ t: off, q: pre });
+  anchors.push({ t: off + prefixLen * 0.55, q: pre * 0.35 + U(0.05, 0.15) * w1 });
+  anchors.push({ t: off + prefixLen * 0.75, q: pre * 0.45 });
+  anchors.push({ t: off + prefixLen, q: 0 });
+  const primary: TruthPivot[] = [{ label: "0", idx: off + prefixLen, q: 0 }];
   const sub: Record<string, TruthPivot[]> = {};
-  let t = prefixLen;
+  let t = off + prefixLen;
   for (let i = 1; i < levels.length; i++) {
     const a = levels[i - 1]!; const b = levels[i]!;
     const lab = labels[i]!;

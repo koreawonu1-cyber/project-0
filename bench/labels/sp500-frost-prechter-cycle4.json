@@ -1,0 +1,9 @@
+{
+  "symbol": "S&P 500 (monthly average, Shiller data via github.com/datasets/s-and-p-500)",
+  "source": "A.J. Frost & R.R. Prechter, Elliott Wave Principle, ch.5 'The Supercycle Wave From 1932': 'Wave I: 1932 to 1937', 'Wave II: 1937 to 1942', 'Wave III: 1942 to 1965(6)', 'Wave IV: 1965(6) to 1974' (expanding triangle from February 1965 or double three from January 1966), 'Wave V: 1974 to ?'. Text read 2026-12-16 at silverpipss-organization.gitbook.io (reproduction of the book chapter). Months: 1932-06 low, 1937-03 high, 1942-04 low, 1966-01 high (January 1966 reading), 1974-12 low, each snapped to the S&P monthly extreme within +-3 months.",
+  "caveat": "Cycle degree only; the book dates Cycle IV by year, the months are the well-known Dow turning points (Jan 1966 high, Dec 1974 low). One published count, reference only, not an acceptance criterion.",
+  "degrees": [
+    { "name": "cycle", "pivots": [["0","1932-06"],["1","1937-03"],["2","1942-04"],["3","1966-01"],["4","1974-12"]] }
+  ],
+  "cutoffs": { "from": "1967-01", "to": "1980-12", "stepMonths": 3 }
+}
