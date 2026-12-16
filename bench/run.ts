@@ -24,7 +24,16 @@ for (let seed = from; seed <= to; seed++) {
     if (leg && c.sub[leg.label]) degrees.push({ name: "sub", pivots: c.sub[leg.label]! });
     const s = scoreCut(el, degrees, cut);
     const rp = isRepaint(prev, el);
-    cuts.push({ cut, f1: +s.f1.toFixed(4), exact: s.exact, pos: s.posCorrect, deg: s.degree, has: s.hasCount, rp, o: el?.points[0]?.idx ?? null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label + p.idx + (p.provisional ? '?' : '')).join(' ') : '' });
+    // Top-3 (primary + first two alternates), same rule as real.ts.
+    let f3 = s.f1;
+    if (el) {
+      const tIdx = new Map(c.bars.map((b: any, i: number) => [b.t, i]));
+      for (const a of el.alternates.slice(0, 2)) {
+        const pts = a.points.map((p: any, i: number, arr: any[]) => ({ label: p.label, idx: tIdx.get(p.t) ?? -1, t: p.t, price: p.price, provisional: i === arr.length - 1 }));
+        f3 = Math.max(f3, scoreCut({ ...(el as any), points: pts }, degrees, cut).f1);
+      }
+    }
+    cuts.push({ cut, f1: +s.f1.toFixed(4), f3: +f3.toFixed(4), exact: s.exact, pos: s.posCorrect, deg: s.degree, has: s.hasCount, rp, o: el?.points[0]?.idx ?? null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label + p.idx + (p.provisional ? '?' : '')).join(' ') : '' });
     prev = el;
   }
   rows.push({ seed, dir: c.dir, corr: c.corr, cuts });
