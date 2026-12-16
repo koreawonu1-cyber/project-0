@@ -57,7 +57,7 @@ for (let k = at(lab.cutoffs.from); k <= at(lab.cutoffs.to); k += lab.cutoffs.ste
     b3 = Math.max(b3, scoreCut({ ...(el as any), points: pts }, degrees, k, OA).f1);
   }
   f3 += b3;
-  per.push(ym[k] + " f1=" + s.f1.toFixed(2) + " " + s.degree + " | " + (el ? el.points.map((p) => p.label + "=" + ym[p.idx] + (p.provisional ? "?" : "")).join(" ") : "none"));
+  per.push(ym[k] + " f1=" + s.f1.toFixed(2) + " f3=" + b3.toFixed(3) + " " + s.degree + " | " + (el ? el.points.map((p) => p.label + "=" + ym[p.idx] + (p.provisional ? "?" : "")).join(" ") : "none"));
 }
 if (process.env.VERBOSE) console.log(per.join("\n"));
 console.log(JSON.stringify({ cutoffs: n, f1: +(f / n).toFixed(3), f1top3: +(f3 / n).toFixed(3), position: +(pos / n).toFixed(3) }));
