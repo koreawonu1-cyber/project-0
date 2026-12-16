@@ -25,13 +25,15 @@ if (process.argv[3]) {
   console.log("B", JSON.stringify(sb, (_, v) => (typeof v === "number" ? +v.toFixed(4) : v)));
   // paired per-case differences + sign test / bootstrap CI on mean f1 and repaint
   const bySeed = new Map(b.map((r: any) => [r.seed, r]));
-  const d1: number[] = [], d2: number[] = [];
+  const d1: number[] = [], d2: number[] = [], d3: number[] = [];
   for (const r of a) {
     const rb: any = bySeed.get(r.seed); if (!rb) continue;
     const m = (x: any[], f: (c: any) => number) => x.reduce((s, c) => s + f(c), 0) / x.length;
     d1.push(m(rb.cuts, (c) => c.f1) - m(r.cuts, (c) => c.f1));
     const rpm = (x: any[]) => { const t = x.filter((c) => c.rp !== null); return t.length ? t.filter((c) => c.rp).length / t.length : 0; };
     d2.push(rpm(rb.cuts) - rpm(r.cuts));
+    const r12 = (x: any[]) => { let t = 0, k = 0; for (let i = 0; i + 4 < x.length; i++) { const p = x[i], q = x[i + 4]; if (p.o === null || q.o === null || p.o === undefined) continue; t++; if (p.d !== q.d || Math.abs(p.o - q.o) > 2) k++; } return t ? k / t : 0; };
+    d3.push(r12(rb.cuts) - r12(r.cuts));
   }
   const ci = (d: number[]) => {
     const mean = d.reduce((s, x) => s + x, 0) / d.length;
@@ -41,5 +43,5 @@ if (process.argv[3]) {
     bs.sort((x, y) => x - y);
     return { mean: +mean.toFixed(4), lo: +bs[50]!.toFixed(4), hi: +bs[1949]!.toFixed(4) };
   };
-  console.log("paired dF1", JSON.stringify(ci(d1)), "dRepaint", JSON.stringify(ci(d2)));
+  console.log("paired dF1", JSON.stringify(ci(d1)), "dRepaint", JSON.stringify(ci(d2)), "dRepaint12", JSON.stringify(ci(d3)));
 }

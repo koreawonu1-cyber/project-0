@@ -65,6 +65,19 @@ export function makeCase(seed: number): SynthCase {
     durBase * U(0.7, 1.5), durBase * U(0.8, 1.3),
     durBase * U(0.7, 1.2), durBase * U(0.6, 1.2), durBase * U(0.7, 1.3),
   ].map((d) => Math.max(10, Math.round(d)));
+  // Benchmark v2 ("wide" timing, SYNTH_TIME=wide): v1 draws every leg
+  // within 0.6x-2.0x of a common base, so same-degree legs never differ
+  // by more than ~3x in time. Published counts do (Frost & Prechter,
+  // S&P primary waves in Cycle III: 17 to 97 months, 5.7x). The wide
+  // variant redraws only the timing from its own stream, so price
+  // geometry is identical to v1 for the same seed (paired comparison).
+  const wide = (globalThis as any).process?.env?.SYNTH_TIME === "wide";
+  const r2 = rng(seed * 40503 + 7);
+  const LU = (a: number, b: number) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * r2());
+  if (wide) {
+    const rg: [number, number][] = [[0, 0], [0.6, 1.6], [0.35, 2.2], [1.0, 4.0], [0.35, 2.8], [0.6, 2.6], [0.5, 2.0], [0.35, 2.2], [0.6, 2.6]];
+    for (let i = 1; i < durs.length; i++) durs[i] = Math.max(10, Math.round(durBase * LU(rg[i]![0], rg[i]![1])));
+  }
 
   // Sub-degree subdivision of each leg (in the same up frame).
   const subFr = (motive: boolean) => {
@@ -83,7 +96,7 @@ export function makeCase(seed: number): SynthCase {
     return { fr: [0, a, b, 1], lab: ["0", "A", "B", "C"] };
   };
   const timeFr = (n: number) => {
-    const w = Array.from({ length: n }, () => U(0.6, 1.6));
+    const w = Array.from({ length: n }, () => (wide ? LU(0.35, 2.8) : U(0.6, 1.6)));
     const s = w.reduce((x, y) => x + y, 0);
     let acc = 0;
     return [0, ...w.map((x) => (acc += x / s))];

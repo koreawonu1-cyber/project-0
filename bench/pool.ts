@@ -26,7 +26,7 @@ for (let seed = from; seed <= to; seed++) {
     let pi = 0; primOnly.forEach((s, i) => { if (s > primOnly[pi]!) pi = i; });
     rows.push({ seed, cut, n: pool.length, chosen: sc[0]!.f1, chosenPrim: primOnly[0], oracle: sc[oi]!.f1, oracleRank: oi, oraclePrim: primOnly[pi], oraclePrimRank: pi,
       partsChosen: pool[0].parts, partsOracle: pool[pi].parts, lenChosen: pool[0].pts.length, lenOracle: pool[pi].pts.length,
-      feats: pool.map((k, i) => ({ p: k.parts, f: sc[i]!.f1, fp: primOnly[i], L: k.pts.length, o: k.pts[0].idx, d: k.dir })) });
+      feats: pool.map((k, i) => ({ p: k.parts, f: sc[i]!.f1, fp: primOnly[i], L: k.pts.length, o: k.pts[0].idx, d: k.dir, du: k.pts.slice(1).map((q: any, j: number) => q.idx - k.pts[j].idx), pv: k.pts[k.pts.length - 1].prov ? 1 : 0 })) });
   }
 }
 writeFileSync(out, JSON.stringify(rows));
