@@ -61,7 +61,9 @@ for (let cut = START; cut < weekly.length; cut += STEP) {
       (globalThis as any).__elInfo = el ? { lab: el.points.map((p) => p.label).join(""), st: el.nested?.state ?? (el.nested ? "nested?" : "none"), leg: el.nested?.legLabel ?? null, struct: el.nested?.structure ?? null, pt: el.points.map((p) => p.t), sc: el.score, tot: el.scoreParts.total } : null;
     }
   } else el = elliott(wk, "normal", { fineBars: fine });
-  cuts.push({ cut, o: el?.points[0] ? s + el.points[0].idx : null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label).join("") : "", pts: el ? el.points.map((p) => s + p.idx) : [], par: (globalThis as any).__par ?? null, info: (globalThis as any).__elInfo ?? null } as any);
+  cuts.push({ cut, o: el?.points[0] ? s + el.points[0].idx : null, d: el?.direction ?? 0, lab: el ? el.points.map((p) => p.label).join("") : "", pts: el ? el.points.map((p) => s + p.idx) : [], par: (globalThis as any).__par ?? null, info: (globalThis as any).__elInfo ?? null,
+    inv: el?.invalidation && el.invalidation.kind === "invalidation" ? { p: el.invalidation.price, bd: el.invalidation.breakDir } : null,
+    alts: el ? el.alternates.map((a) => ({ t: a.originT, d: a.direction })) : [] } as any);
 }
 let rp = 0, n = 0, progN = 0;
 const lag = Math.round(12 / STEP);
@@ -76,7 +78,31 @@ for (let i = 0; i + lag < cuts.length; i++) {
     if (prog) progN++; else rp++;
   }
 }
-if (process.env.RW_NOORD) { const res = { file, mode: process.env.RW_MODE ?? "free", weeks: weekly.length, cuts: cuts.length, repaint12: n ? +(rp / n).toFixed(4) : null, progression12: n ? +(progN / n).toFixed(4) : null, pairs: n, nulls: cuts.filter((c) => c.o == null).length, sec: Math.round((Date.now() - t0) / 1000), series: cuts }; writeFileSync(out, JSON.stringify(res)); const { series, ...sm } = res; console.log(JSON.stringify(sm)); process.exit(0); }
+// Change discipline (bench/RESULTS.md, 10-point rubric): of the true
+// repaints, how many followed a breach of the earlier count's own
+// invalidation line (a justified change), and how many landed on a
+// count the earlier cutoff already showed as an alternate.
+const wIdx = (t: number) => { let lo = 0, hi = weekly.length; while (lo < hi) { const m = (lo + hi) >> 1; if (weekly[m]!.t < t) lo = m + 1; else hi = m; } return lo; };
+let justified = 0, altHit = 0, rpAll = 0;
+for (let i = 0; i + lag < cuts.length; i++) {
+  const a = cuts[i] as any, b = cuts[i + lag] as any;
+  if (a.o == null || b.o == null) continue;
+  if (!(a.d !== b.d || Math.abs(a.o - b.o) > 2)) continue;
+  if ((a.pts as number[]).slice(1).some((x) => Math.abs(x - b.o) <= 2)) continue;
+  rpAll++;
+  if (a.inv) {
+    let hit = false;
+    for (let k = a.cut + 1; k <= b.cut && k < weekly.length; k++) {
+      const w = weekly[k]!;
+      if (a.inv.bd > 0 ? w.h > a.inv.p : w.l < a.inv.p) { hit = true; break; }
+    }
+    if (hit) justified++;
+  }
+  if ((a.alts as { t: number; d: number }[]).some((x) => x.d === b.d && Math.abs(wIdx(x.t) - b.o) <= 2)) altHit++;
+}
+const discipline = { repaints: rpAll, justifiedShare: rpAll ? +(justified / rpAll).toFixed(4) : null, altCoverShare: rpAll ? +(altHit / rpAll).toFixed(4) : null };
+console.error(JSON.stringify({ discipline }));
+if (process.env.RW_NOORD) { const res = { file, discipline, mode: process.env.RW_MODE ?? "free", weeks: weekly.length, cuts: cuts.length, repaint12: n ? +(rp / n).toFixed(4) : null, progression12: n ? +(progN / n).toFixed(4) : null, pairs: n, nulls: cuts.filter((c) => c.o == null).length, sec: Math.round((Date.now() - t0) / 1000), series: cuts }; writeFileSync(out, JSON.stringify(res)); const { series, ...sm } = res; console.log(JSON.stringify(sm)); process.exit(0); }
 // --- ordering (walkForwardReference over consecutive windows)
 const ord = { evaluated: 0, resolved: 0, targetFirst: 0, expected: 0, var: 0 };
 const OW = Number(process.env.RW_OWIN ?? 700);
@@ -92,7 +118,7 @@ for (let s = 0; s + OW <= weekly.length; s += OW - 200) {
   ord.expected += r.expectedTargetFirst;
   ord.var += r.expectedSd * r.expectedSd;
 }
-const res = { file, weeks: weekly.length, cuts: cuts.length, repaint12: n ? +(rp / n).toFixed(4) : null, progression12: n ? +(progN / n).toFixed(4) : null, pairs: n,
+const res = { file, discipline, weeks: weekly.length, cuts: cuts.length, repaint12: n ? +(rp / n).toFixed(4) : null, progression12: n ? +(progN / n).toFixed(4) : null, pairs: n,
   ordering: { ...ord, excess: +(ord.targetFirst - ord.expected).toFixed(2), z: ord.var > 0 ? +((ord.targetFirst - ord.expected) / Math.sqrt(ord.var)).toFixed(2) : null },
   sec: Math.round((Date.now() - t0) / 1000), series: cuts };
 writeFileSync(out, JSON.stringify(res));

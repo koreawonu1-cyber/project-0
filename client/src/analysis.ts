@@ -4428,7 +4428,8 @@ function recencyTerms(args: {
  * both a grand impulse (log 0.9) and a recount of its last leg
  * (log 0.29), so size never differentiated the two readings and
  * recency decided alone. Beyond the old saturation point the term
- * now grows logarithmically (+6 per doubling, capped at 24): a
+ * now grows logarithmically (+10 per doubling, capped at 32; Muse
+ * round 11 raised it from +8/28): a
  * structure explaining several times more price movement ranks
  * ahead of its own sub-leg recount, without letting grand-degree
  * counts run away (the resolution penalty still applies).
@@ -4437,7 +4438,7 @@ function magnitudeTerm(moveLog: number, baseThresholdPct: number): number {
   const ratio =
     moveLog / Math.max(0.001, ((baseThresholdPct / 100) * 6));
   if (ratio <= 1) return 14 * Math.max(0, ratio);
-  return Math.min(28, 14 + 8 * Math.log2(ratio));
+  return Math.min(32, 14 + 10 * Math.log2(ratio));
 }
 
 /**
@@ -6080,7 +6081,7 @@ function scanImpulse(
     for (const { seq, mult, live } of rankMergedSeqs(
       collected,
       bars.length,
-      MERGED_SEQ_CAP,
+      Number((globalThis as any).__EW_FLAGS?.seqCap ?? MERGED_SEQ_CAP),
     )) {
       const slice = seq.pivots;
       {
