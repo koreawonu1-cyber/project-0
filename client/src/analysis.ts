@@ -5938,6 +5938,10 @@ function containedInLeg(
     Math.abs(lp(origin.price) - lp(leg.startPrice)) <=
     Math.max(legLog * 0.15, 0.04);
   if (!nearStartTime && !nearStartPrice) return false;
+  if ((globalThis as any).__EW_FLAGS?.originAtStart) {
+    const tolT = (leg.startToleranceSec ?? 3600) + 7 * 86400;
+    if (originT > leg.startT + tolT || !nearStartPrice) return false;
+  }
   // 0.5x the leg: a running/expanding triangle child legitimately
   // overshoots the parent leg's start (B/D beyond it), and the
   // parent leg's endPrice is only the current provisional extreme,
