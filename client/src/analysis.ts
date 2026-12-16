@@ -5938,10 +5938,18 @@ function containedInLeg(
     Math.abs(lp(origin.price) - lp(leg.startPrice)) <=
     Math.max(legLog * 0.15, 0.04);
   if (!nearStartTime && !nearStartPrice) return false;
-  if ((globalThis as any).__EW_FLAGS?.originAtStart) {
-    const tolT = (leg.startToleranceSec ?? 3600) + 7 * 86400;
-    if (originT > leg.startT + tolT || !nearStartPrice) return false;
-  }
+  // A subdivision of a parent wave starts where that wave starts.
+  // Letting the child origin float anywhere in the first 30% of the
+  // leg made the displayed weekly count re-anchor between cutoffs
+  // while the monthly parent was unchanged: on public daily histories
+  // (Dow, S&P, WTI, Brent, BTC) child counts starting >10 weeks after
+  // the leg start repainted 35-68% of the time over 12 weeks vs 4-19%
+  // at the start. Requiring the origin at the leg start (one parent
+  // bar + a week, price within the existing tolerance) cut true
+  // repaint12 of the reference count 45.5% -> 40.7% on the held-out
+  // series (bench/PREREG.md round 6).
+  const tolT = (leg.startToleranceSec ?? 3600) + 7 * 86400;
+  if (originT > leg.startT + tolT || !nearStartPrice) return false;
   // 0.5x the leg: a running/expanding triangle child legitimately
   // overshoots the parent leg's start (B/D beyond it), and the
   // parent leg's endPrice is only the current provisional extreme,
