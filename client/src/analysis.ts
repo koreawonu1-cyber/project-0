@@ -3225,6 +3225,47 @@ export function analyzeLeg(
       complex = false;
     } else if (diff < -0.12) {
       motiveLegs = null;
+    } else if (
+      // Tie zone: the two readings fit equally well at this degree, so
+      // let the next degree down decide. A real motive leg subdivides
+      // 5-3-5-3-5 and a real corrective leg 3-3-5 / 5-3-5; whichever
+      // reading's own legs subdivide more consistently (depth-2 grade
+      // verified > partial > unchecked > contradicted, and at least
+      // partial) wins. Equal grades stay honestly undecided. Bench
+      // round 4 (bench/PREREG.md): on the textbook-subdivision holdout
+      // 4001-4300, F1 +0.033 (CI +0.022..+0.042), repaint12 -1.7%p.
+      correctiveLegs != null &&
+      correctivePivots &&
+      depth < 1 &&
+      (() => {
+        const rk = (d: LegAnalysis["deep"]) =>
+          d === "verified" ? 3 : d === "partial" ? 2 : d === "unchecked" ? 1 : 0;
+        const dm = rk(
+          motiveDeep ??
+            deepGrade(
+              slice,
+              motiveGrouped ?? motivePivots ?? [],
+              ["motive", "corrective", "motive", "corrective", "motive"],
+              movePct,
+              depth,
+            ),
+        );
+        const dc = rk(
+          deepGrade(slice, correctivePivots, ["either", "corrective", "motive"], movePct, depth),
+        );
+        if (dm > dc && dm >= 2) {
+          correctiveLegs = null;
+          complex = false;
+          return true;
+        }
+        if (dc > dm && dc >= 2) {
+          motiveLegs = null;
+          return true;
+        }
+        return false;
+      })()
+    ) {
+      // resolved by depth-2 subdivision consistency
     } else {
       return done({
         legs: motiveLegs,
@@ -6065,6 +6106,7 @@ function scanImpulse(
         dir: cand.dir,
         pts: cand.pivots.map((p, i) => ({ idx: p.idx, label: cand.labels[i] ?? "?", prov: p.provisional })),
         parts: cand.parts,
+        sub: cand.subdivisions.map((x) => `${x.label}:${x.status}:${x.legs ?? "-"}:${x.detail}`),
       })),
     );
   }
