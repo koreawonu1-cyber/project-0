@@ -14267,7 +14267,8 @@ export function nestedChildCount(
     // becomes the primary (see yieldToFree above).
     let alternates = constrained.alternates;
     const notes: string[] = [];
-    if (constrained.score <= 80) {
+    const altFree = !!(globalThis as any).__EW_FLAGS?.altFree;
+    if (constrained.score <= 80 || altFree) {
       const free = elliott(childBars, sensitivity, { fineBars });
       if (
         free &&
@@ -14291,6 +14292,23 @@ export function nestedChildCount(
         const injected = injectFreeAlternate(constrained, free);
         alternates = injected.alternates;
         notes.push(injected.note);
+      } else if (
+        altFree &&
+        free &&
+        free.points.length >= 4 &&
+        (free.direction !== constrained.direction ||
+          Math.abs((free.points[0]?.t ?? 0) - (constrained.points[0]?.t ?? 0)) > 14 * 86400) &&
+        !alternates.some(
+          (a) =>
+            a.direction === free.direction &&
+            Math.abs(a.originT - (free.points[0]?.t ?? 0)) <= 14 * 86400,
+        )
+      ) {
+        // Round 13 (experiment): the reading outside the parent-leg
+        // constraint is the other-degree interpretation Elliott
+        // practice keeps as an alternate, even when it does not fit
+        // better. Total alternates stay at two.
+        alternates = injectFreeAlternate(constrained, free).alternates.slice(0, 2);
       }
     }
     return wrapNested(constrained, alternates, notes);
