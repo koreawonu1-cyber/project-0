@@ -48,6 +48,14 @@ type WalkForwardResult,
 } from "./analysis";
 import { ChartView, type ChartSettings, type DrawTool, type Drawing, type IndicatorBundle, type OverlayWave } from "./ChartView";
 import {
+  fmtProjectionDate,
+  fmtProjectionRange,
+  fmtWaveDuration,
+  projectWaveEnd,
+  waveInProgress,
+  type TimeProjection,
+} from "./timeProjection";
+import {
   ELECTION_STYLE,
   fmtElectionDate,
   nextElections,
@@ -729,6 +737,11 @@ function Terminal({ initial }: { initial: Persisted }) {
   const [fitNonce, setFitNonce] = useState(0);
   const [fitMode, setFitMode] = useState<"all" | "recent">("recent");
   const [showTools, setShowTools] = useState(false);
+  // Mobile chart-first layout: summary starts as one line, and
+  // chartFocus hides header/summary/tab bar so the chart fills
+  // the whole screen (user request 2026-12-16).
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [chartFocus, setChartFocus] = useState(false);
   const [textPlace, setTextPlace] = useState<{ idx: number; price: number; t: number } | null>(null);
   const [textDraft, setTextDraft] = useState("");
   const [tab, setTab] = useState<Tab>("chart");
@@ -1071,6 +1084,11 @@ function Terminal({ initial }: { initial: Persisted }) {
         points: snapPts(monthlyEl.points, degreeBars["1mo"], (label) =>
           label === "0" ? "(0)" : `(${label})`,
         ),
+        // 기간 추정 음영 for the monthly background wave (e.g. BTC
+        // 월봉 Y파 예상 종료 구간), drawn in the overlay color.
+        projection:
+          countTimeProjection(monthlyEl.points, monthlyEl.currentWave) ??
+          undefined,
       });
     }
     const subTf: Timeframe =
@@ -1533,11 +1551,11 @@ function Terminal({ initial }: { initial: Persisted }) {
         </p>
       )}
       {/* header */}
-      <header className="border-b border-[var(--border)] bg-[var(--surface)] px-3 pb-2 pt-safe">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2">
-          <div className="min-w-0">
+      <header className={`${chartFocus ? "hidden" : ""} border-b border-[var(--border)] bg-[var(--surface)] px-3 pb-1.5 pt-safe sm:pb-2`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 sm:gap-y-2 sm:pt-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 sm:block">
             <div className="flex items-center gap-2">
-              <h1 className="truncate text-xl font-black sm:text-lg sm:font-bold">{displayName}</h1>
+              <h1 className="truncate text-lg font-black sm:font-bold">{displayName}</h1>
               <span className="num hidden text-xs text-[var(--dim)] sm:inline">{symbol}</span>
               <button
                 type="button"
@@ -1557,8 +1575,8 @@ function Terminal({ initial }: { initial: Persisted }) {
               </button>
             </div>
             <div className="num flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="text-2xl font-black sm:text-xl sm:font-bold">{fmtPrice(price, currency)}</span>
-              <span style={{ color: up ? "var(--up)" : "var(--down)" }} className="text-base font-bold sm:text-sm sm:font-semibold">
+              <span className="text-xl font-black sm:font-bold">{fmtPrice(price, currency)}</span>
+              <span style={{ color: up ? "var(--up)" : "var(--down)" }} className="text-sm font-bold sm:font-semibold">
                 {up ? "▲" : "▼"} {fmtPct(changePct)}
               </span>
               <span className="hidden text-xs text-[var(--dim)] min-[430px]:inline">
@@ -1585,7 +1603,7 @@ function Terminal({ initial }: { initial: Persisted }) {
             <button
               type="button"
               aria-label="사이트 정보 열기"
-              className="whitespace-nowrap rounded-lg bg-[var(--surface2)] px-3 py-2 text-sm"
+              className="whitespace-nowrap rounded-lg bg-[var(--surface2)] px-2.5 py-1.5 text-sm sm:px-3 sm:py-2"
               onClick={() => setInfoOpen(true)}
             >
               ⓘ<span className="hidden sm:inline"> 정보</span>
@@ -1593,7 +1611,7 @@ function Terminal({ initial }: { initial: Persisted }) {
             <button
               type="button"
               aria-label="시세 새로고침"
-              className="whitespace-nowrap rounded-lg bg-[var(--surface2)] px-3 py-2 text-sm"
+              className="whitespace-nowrap rounded-lg bg-[var(--surface2)] px-2.5 py-1.5 text-sm sm:px-3 sm:py-2"
               onClick={() => {
                 void chartQuery.refetch();
                 void quotesQuery.refetch();
@@ -1613,7 +1631,7 @@ function Terminal({ initial }: { initial: Persisted }) {
             </label>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-1 pb-0.5">
+        <div className="mt-1 flex items-center gap-1 pb-0.5 sm:mt-2">
           <div className="flex flex-1 items-center gap-0.5 overflow-x-auto pb-0.5 sm:gap-1 sm:overflow-visible [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TIMEFRAMES.map((t) => (
             <button
@@ -1621,7 +1639,7 @@ function Terminal({ initial }: { initial: Persisted }) {
               type="button"
               aria-label={`${TF_LABELS[t]} 차트`}
               aria-pressed={tf === t}
-              className={`shrink-0 rounded-lg px-2.5 py-2.5 text-sm font-semibold sm:px-3.5 sm:py-2 sm:font-medium ${
+              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-semibold sm:px-3.5 sm:py-2 sm:font-medium ${
                 tf === t ? "bg-cyan-600 text-white" : "bg-[var(--surface2)] text-[var(--dim)]"
               }`}
               onClick={() => setTf(t)}
@@ -1650,10 +1668,42 @@ function Terminal({ initial }: { initial: Persisted }) {
         </div>
       </header>
 
-      {/* mobile core summary: 제안 한 줄 · 파동 한 줄 · 무효화선 */}
-      {tab === "chart" && (
-        <div className="border-b border-[var(--border)] bg-black px-4 py-2.5 lg:hidden">
+      {/* mobile core summary: 한 줄로 접힌 상태가 기본, 탭하면
+          제안·파동·무효화선 세 줄로 펼쳐진다 (차트 공간 확보) */}
+      {tab === "chart" && !chartFocus && (
+        <div className="border-b border-[var(--border)] bg-black px-3 py-1.5 lg:hidden">
           {signal || el ? (
+            !summaryOpen ? (
+              <button
+                type="button"
+                aria-expanded={false}
+                aria-label="제안 파동 요약 펼치기"
+                className="flex w-full items-center gap-2 text-left text-sm"
+                onClick={() => setSummaryOpen(true)}
+              >
+                {signal && (
+                  <span
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-black text-white"
+                    style={{ background: verdictColor(signal.verdict) }}
+                  >
+                    {signal.verdict} {signal.score > 0 ? "+" : ""}
+                    {signal.score}
+                  </span>
+                )}
+                {el && (
+                  <span className="min-w-0 truncate font-semibold">
+                    {el.currentWave.replace(" 추진 · ", " · ").replace("(조정)", "")}
+                  </span>
+                )}
+                {el?.invalidation && (
+                  <span className="num shrink-0 text-[13px] font-semibold" style={{ color: "#fda4af" }}>
+                    {el.invalidation.kind === "form" ? "형태선" : "무효화선"}{" "}
+                    {fmtPrice(el.invalidation.price, currency)}
+                  </span>
+                )}
+                <span aria-hidden="true" className="ml-auto shrink-0 text-[var(--dim)]">▾</span>
+              </button>
+            ) : (
             <div className="space-y-1.5 text-[15px] leading-6">
               {signal && (
                 <button
@@ -1698,6 +1748,35 @@ function Terminal({ initial }: { initial: Persisted }) {
                   </span>
                 </button>
               )}
+              {el &&
+                (() => {
+                  const timeProj = countTimeProjection(el.points, el.currentWave);
+                  if (!timeProj) return null;
+                  return (
+                    <button
+                      type="button"
+                      aria-label="파동 기간 추정 자세히 보기"
+                      className="flex w-full items-center gap-2.5 text-left"
+                      onClick={() => setTab("wave")}
+                    >
+                      <span className="w-14 shrink-0 text-[13px] font-bold text-[var(--dim)]">
+                        기간 추정
+                      </span>
+                      <span className="num min-w-0 truncate text-sm font-semibold text-cyan-200">
+                        {timeProj.waveLabel}파 예상 종료{" "}
+                        {fmtProjectionRange(
+                          timeProj.coreStartT,
+                          timeProj.coreEndT,
+                          timeProj.granularity,
+                        )}
+                        <span className="font-normal text-[var(--dim)]">
+                          {" "}
+                          · 보조 지표
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })()}
               {el?.invalidation && (
                 <button
                   type="button"
@@ -1734,7 +1813,17 @@ function Terminal({ initial }: { initial: Persisted }) {
                   </span>
                 </button>
               )}
+              <button
+                type="button"
+                aria-expanded={true}
+                aria-label="제안 파동 요약 접기"
+                className="w-full py-0.5 text-right text-[13px] font-semibold text-[var(--dim)]"
+                onClick={() => setSummaryOpen(false)}
+              >
+                접기 ▴
+              </button>
             </div>
+            )
           ) : (
             <p className="text-sm text-[var(--dim)]">제안·파동 계산 중…</p>
           )}
@@ -1747,7 +1836,7 @@ function Terminal({ initial }: { initial: Persisted }) {
           {watchlist}
         </aside>
 
-        <section className={`${tab === "chart" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col lg:flex`}>
+        <section className={`${tab === "chart" ? "flex" : "hidden"} ${chartFocus ? "pb-safe" : ""} min-h-0 min-w-0 flex-1 flex-col lg:flex`}>
           <div className="relative min-h-0 min-w-0 flex-1">
             {chartQuery.isPending ? (
               <div className="flex h-full items-center justify-center text-[var(--dim)]">
@@ -1798,6 +1887,16 @@ function Terminal({ initial }: { initial: Persisted }) {
                 macroError={macroQuery.isError}
               />
             )}
+            {/* chart focus: hide header/summary/tab bar, chart fills screen */}
+            <button
+              type="button"
+              aria-pressed={chartFocus}
+              aria-label={chartFocus ? "차트 원래 크기로" : "차트 크게 보기"}
+              className="absolute bottom-10 left-2 z-20 rounded-full border border-neutral-700 bg-black/85 px-3.5 py-2 text-sm font-bold text-neutral-100 backdrop-blur-sm lg:hidden"
+              onClick={() => setChartFocus(!chartFocus)}
+            >
+              {chartFocus ? "✕ 작게" : "⤢ 크게"}
+            </button>
             {/* chart chrome: phones get one "표시" menu, desktop gets chips */}
             <div className="absolute right-2 top-2 z-20 sm:hidden">
               <button
@@ -2066,7 +2165,7 @@ function Terminal({ initial }: { initial: Persisted }) {
 
       {/* mobile bottom tab bar */}
       <nav
-        className="flex border-t border-[var(--border)] bg-[var(--surface)] pb-safe lg:hidden"
+        className={`${chartFocus ? "hidden" : "flex"} border-t border-[var(--border)] bg-[var(--surface)] pb-safe lg:hidden`}
         aria-label="주요 화면"
       >
         {(
@@ -2084,12 +2183,12 @@ function Terminal({ initial }: { initial: Persisted }) {
             type="button"
             aria-pressed={tab === key}
             aria-label={`${label} 화면`}
-            className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-xs font-semibold ${
+            className={`flex flex-1 flex-col items-center gap-0 py-1.5 text-xs font-semibold ${
               tab === key ? "text-cyan-300" : "text-[var(--dim)]"
             }`}
             onClick={() => setTab(key)}
           >
-            <span className="text-lg leading-none" aria-hidden="true">{icon}</span>
+            <span className="text-base leading-none" aria-hidden="true">{icon}</span>
             {label}
           </button>
         ))}
@@ -2618,6 +2717,68 @@ function spanLabel(fromT: number, toT: number): string {
   return `약 ${(days / 365).toFixed(1)}년`;
 }
 
+/** 기간 추정 for a count, or null when its current wave is not forming
+ *  (완료/직전 구조) or no completed prior wave exists to measure. */
+function countTimeProjection(
+  points: { label: string; t: number }[],
+  currentWave: string,
+): TimeProjection | null {
+  if (!waveInProgress(currentWave)) return null;
+  return projectWaveEnd(points);
+}
+
+/** One-line 기간 추정 for compact rows (파동 지도 카드·대안 카운트). */
+function projectionLine(p: TimeProjection): string {
+  return `예상 종료 ${fmtProjectionRange(p.coreStartT, p.coreEndT, p.granularity)} (${p.waveLabel}파 기간 추정 · 보조 지표)`;
+}
+
+/** Full 기간 추정 block under the Fibonacci targets in the wave panel:
+ *  headline window, both methods' arithmetic, and the reliability
+ *  caveat. Always a range — never a single promised date. */
+function TimeProjectionView({ p }: { p: TimeProjection }) {
+  const g = p.granularity;
+  return (
+    <div className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2.5 text-[13px] leading-5">
+      <div>
+        <b>
+          예상 종료: {fmtProjectionRange(p.coreStartT, p.coreEndT, g)}
+        </b>{" "}
+        <span className="text-xs text-[var(--dim)]">
+          ({p.waveLabel}파 · 기간 동등성·피보나치 시간)
+        </span>
+      </div>
+      <p className="num mt-0.5 text-xs leading-5 text-[var(--dim)]">
+        기간 동등성:{" "}
+        {p.equality
+          .map(
+            (e) =>
+              `${e.label}파 ${fmtWaveDuration(e.durationSec)} → ${fmtProjectionDate(e.endT, g)}`,
+          )
+          .join(" · ")}
+        <br />
+        피보나치 시간 (직전 {p.prevLabel}파 {fmtWaveDuration(p.prevDurationSec)}{" "}
+        기준):{" "}
+        {p.fib
+          .map((f) => `×${f.ratio} ${fmtProjectionDate(f.endT, g)}`)
+          .join(" · ")}{" "}
+        — 확장 구간 {fmtProjectionRange(p.extStartT, p.extEndT, g)}
+        <br />
+        {p.waveLabel}파 시작 {fmtProjectionDate(p.startT, g)} ·{" "}
+        {fmtWaveDuration(Math.max(0, p.elapsedSec))} 경과
+        {p.state === "in"
+          ? " · 지금 핵심 구간 안입니다"
+          : p.state === "overdue"
+            ? " · 핵심 구간을 이미 지났습니다 — 파동 연장 중이거나 카운트가 바뀔 수 있습니다"
+            : ""}
+      </p>
+      <p className="mt-0.5 text-xs leading-5 text-amber-200/80">
+        기간 추정은 보조 지표입니다 — 가격 목표보다 신뢰도가 낮고, 파동이
+        연장되거나 잘리면 크게 어긋날 수 있습니다.
+      </p>
+    </div>
+  );
+}
+
 interface DegreeInfo {
   tf: Timeframe;
   label: string;
@@ -2960,6 +3121,9 @@ function WaveMap(props: {
                 null,
               )
             : null;
+          const timeProj = el
+            ? countTimeProjection(el.points, el.currentWave)
+            : null;
           return (
             <article
               key={d.tf}
@@ -3042,6 +3206,16 @@ function WaveMap(props: {
                     {el.targets[0] &&
                       ` · 다음 목표 ${fmtPrice(el.targets[0].price, currency)}`}
                   </p>
+                  {timeProj && (
+                    <p className="num mt-0.5 text-[13px] leading-6 text-cyan-200/90">
+                      {projectionLine(timeProj)}
+                      {timeProj.state === "overdue"
+                        ? " · 구간 경과 — 연장 중일 수 있음"
+                        : timeProj.state === "in"
+                          ? " · 지금 구간 안"
+                          : ""}
+                    </p>
+                  )}
                   <div className="mt-2 flex items-center gap-2">
                     <div className="h-1.5 flex-1 rounded-full bg-neutral-800">
                       <div
@@ -6432,6 +6606,992 @@ function SignalWfView(props: { signal: SignalWalkForwardResult }) {
           확인입니다.
         </p>
       )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          깊이 가이드라인 38.2% 보너스 절벽 선형화(4파
+          되돌림 23.2~53.2% 안 +2점·밖 0점 A/B): 되돌림이
+          경계 안이면 보너스가 한 번에 붙어 경계 양쪽 같은
+          구조가 2점 차이로 갈리므로, 38.2%에서 최대·양
+          경계에서 0점에 닿는 삼각형으로 잇는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(45종목·전이 1113건)로
+          검증했는데, B 카운트는 컷오프의 3.7%에서
+          현행과 달라졌고 리페인트율은 55.6%에서
+          56.4%로 절대 0.8%p 나빠졌으며 방향 적중은
+          50.7%에서 50.6%, 바이어스 방향 4주 수익률은 약
+          +0.23%에서 약 -0.05%였습니다. 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 못 미쳐 선형화는 적용하지 않았습니다.
+          삼각형으로 바꾸면 38.2% 근처만 만점을 유지하고
+          경계 안쪽 대부분이 감점돼, 절벽 열한 개에 이어
+          깊이 절벽까지 단일 가이드라인 절벽의
+          불연속성을 없애는 것만으로는 카운트 등급을
+          기준만큼 안정시키지 못한다는 열두 번째
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          무효화선 거리 취약성(순위 감점 추가 A/B): 순위값은
+          무효화선까지 현재가가 얼마나 떨어져 있는지를 보지
+          않아, 무효화선이 코앞인 카운트(1파 영역 경계에
+          붙은 4파, 100% 되돌림에 붙은 깊은 2파)가 작은
+          움직임에 무효화돼도 근소한 우위로 선택될 수
+          있습니다. 무효화선이 해상도 임계 이동 1회 안에
+          있는 후보에 최대 -6점 감점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(50종목·전이 1255건)로
+          검증했는데, B 카운트는 컷오프의 5.3%에서
+          현행과 달라졌고 리페인트율은 57.9%에서 57.7%로
+          절대 0.2%p만 줄었으며 방향 적중은 50.9%에서
+          51.6%, 바이어스 방향 4주 수익률은 약 -0.04%에서
+          약 +0.02%였습니다. 방향 지표는 모두 B 쪽이
+          좋았지만 사전등록 기준(리페인트 상대 20% 이상·
+          절대 2%p 이상 감소)에 크게 못 미쳐 취약성
+          감점은 적용하지 않았습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          다중 해상도 합의(순위 보너스 추가 A/B): 다중
+          해상도 스캔은 같은 피벗 구조가 몇 개 임계에서
+          동시에 보이는지를 버리는데, 넓은 임계 구간에서
+          보이는 구조는 차수가 분명해("right look") 작은
+          이동에도 피벗 집합이 유지될 것으로 봤습니다.
+          유효 후보로 등장한 해상도 수에 비례해 추가
+          해상도당 +2점(최대 +8점)을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(43종목·전이 1049건)로
+          검증했는데, B 카운트는 컷오프의 8.0%에서
+          현행과 달라졌지만 리페인트율은 55.7%에서
+          56.7%로 절대 1.0%p 오히려 나빠졌으며 방향
+          적중은 53.5%에서 53.2%, 바이어스 방향 4주
+          수익률은 약 +0.57%에서 약 +0.36%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 못 미쳐 합의 보너스는
+          적용하지 않았습니다. 합의 수에 굵은 해상도가
+          포함돼 보너스가 해상도 감점을 상쇄하며 상위
+          차수 카운트를 끌어올리는데, 그렇게 교체된
+          승자는 현재 구간 설명력이 약해 더 자주
+          교체된다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          기점 극값(순위 보너스 추가 A/B): 리페인트의 가장
+          큰 부류는 기점 교체로, 기점이 더 큰 구조 안의
+          작은 피벗이면 상위 차수 카운트가 흡수하며
+          교체되기 쉽습니다. 기점이 카운트 기간만큼의
+          직전 구간에서도 극값을 유지하는 후보에 +5점을
+          더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(38종목·전이 907건)로 검증했는데, B 카운트는
+          컷오프의 8.6%에서 현행과 달라졌고 리페인트율은
+          60.1%에서 58.4%로 절대 1.7%p 줄었으며 방향
+          적중은 51.2%에서 50.7%, 바이어스 방향 4주
+          수익률은 약 -0.04%에서 약 -0.29%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체는
+          줄었지만 방향 반전이 늘어 상쇄돼, 기점
+          안정성만으로는 등급 전체가 기준만큼
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          2-4 추세선 신속 돌파 확인(순위 보너스 추가
+          A/B): 채널링은 5파 종점이 평행 채널 어디에
+          닿았는지만 보고, 5파 완료 뒤 2-4선이 5파
+          기간보다 짧은 시간에 깨졌는지(완료 확인
+          규칙)는 보지 않습니다. 확정된 5파 종점 이후
+          5파 기간 이내에 종가가 2-4선을 돌파한 후보에
+          +5점을 더하는 안(B)을 새 종목군 사전등록
+          쌍대 A/B(38종목·전이 920건)로 검증했는데, B
+          카운트는 컷오프의 6.3%에서 현행과 달라졌지만
+          리페인트율은 56.6%에서 57.2%로 절대 0.5%p
+          오히려 나빠졌으며 방향 적중은 49.2%로 같고
+          바이어스 방향 4주 수익률은 약 -0.01%에서 약
+          -0.09%였습니다. 사전등록 기준(리페인트 상대
+          20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체는
+          그대로고 방향 반전이 늘어, 완료가 확인된
+          카운트를 끌어올리면 반대 방향 상위 구조가
+          그 완료를 흡수하는 교체가 늘어난다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          3파 가격 속도(파동 성격 순위 보너스 추가
+          A/B): 파동 성격은 거래량·RSI로만 들어가고
+          가격 속도(로그 길이/기간)는 점수에 없습니다.
+          3파 속도가 1파보다 빠르고 5파가 있으면
+          5파보다도 빠른 후보에 +5점을 더하는 안(B)을
+          새 종목군 사전등록 쌍대 A/B(34종목·전이
+          829건)로 검증했는데, B 카운트는 컷오프의
+          4.3%에서 현행과 달라졌고 리페인트율은
+          55.1%에서 54.9%로 절대 0.2%p만 줄었으며
+          방향 적중은 45.5%에서 44.3%, 바이어스 방향
+          4주 수익률은 약 -1.52%에서 약
+          -1.90%였습니다. 사전등록 기준(리페인트 상대
+          20% 이상·절대 2%p 이상 감소, 수익률 악화
+          0.3%p 이내)에 못 미쳐 보너스는 적용하지
+          않았습니다. 방향 반전은 줄었지만 기점 교체가
+          그대로여서, 3파 속도가 전형적인 카운트를
+          끌어올려도 기점 정체성은 안정되지 않는다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 A·C파 시간 대칭(순위 보너스 추가 A/B):
+          조정 시간 비례는 A·B 기간 감점만 검증했고,
+          A파와 C파가 비슷한 기간에 형성되는 시간 대칭은
+          점수에 없습니다. 확정된 C파 종점이 있고 C파
+          기간이 A파 기간의 0.618~1.618배인 후보에
+          +5점을 더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(26종목·전이 611건)로 검증했는데, B 카운트는
+          컷오프의 5.1%에서 현행과 달라졌고 리페인트율은
+          56.8%에서 55.8%로 절대 1.0%p 줄었으며 방향
+          적중은 48.5%에서 49.1%, 바이어스 방향 4주
+          수익률은 약 -0.56%에서 약 -0.66%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          보너스는 적용하지 않았습니다. 방향 반전은
+          줄었지만 기점 교체가 늘어 일부 상쇄돼, 조정
+          시간 대칭만으로는 등급 전체가 기준만큼
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          5파 종점 피보나치·채널 합류(순위 보너스 추가
+          A/B): 5파 종점은 균등성(5파≈1파)과 채널 종점이
+          각각 따로 점수에 들어가지만, 피보나치 목표와
+          채널선이 같은 가격대에서 겹치는 합류
+          (confluence)는 상호작용 항으로 점수에 없습니다.
+          확정된 5파 종점이 두 기준 양쪽에 동시에 가까운
+          후보에 +5점을 더하는 안(B)을 새 종목군 사전등록
+          쌍대 A/B(26종목·전이 625건)로 검증했는데, B
+          카운트는 컷오프의 0.5%에서만 현행과 달라졌고
+          리페인트율은 54.9%에서 55.0%로 오히려 절대
+          0.2%p 늘었으며 방향 적중은 52.4%에서 52.6%,
+          바이어스 방향 4주 수익률은 약 +0.50%로
+          같았습니다. 사전등록 기준(리페인트 상대 20%
+          이상·절대 2%p 이상 감소)에 못 미쳐 보너스는
+          적용하지 않았습니다. 두 기준이 동시에 맞는
+          종점은 이미 각 항의 점수로 선택되고 있어 합류
+          항이 순위를 바꿀 여지가 거의 없다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          베이스 채널(0-2선 평행선 3파 종점 순위 보너스
+          추가 A/B): 채널링은 1-3선·2-4선 평행과 5파
+          채널 종점만 점수에 있고, 0-2선과 평행하게
+          1파 종점을 지나는 베이스 채널선 부근에서
+          3파가 끝나는지는 보지 않습니다. 확정된 3파
+          종점이 베이스 채널선에서 1파 길이의 0.18배
+          안에 있는 후보에 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(41종목·전이
+          1009건)로 검증했는데, B 카운트는 컷오프의
+          5.1%에서 현행과 달라졌고 리페인트율은
+          55.5%에서 55.0%로 절대 0.5%p 줄었으며 방향
+          적중은 47.7%에서 47.2%, 바이어스 방향 4주
+          수익률은 약 -0.25%에서 약 -0.23%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게
+          못 미쳐 보너스는 적용하지 않았습니다. 기점
+          교체는 줄었지만 방향 반전이 늘어 일부
+          상쇄돼, 3파 종점의 베이스 채널 적합만으로는
+          등급 전체가 기준만큼 안정되지 않는다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          2파 깊은 되돌림 전형(순위 보너스 추가 A/B): 2파
+          되돌림은 피보나치 근접도와 얕은·깊은 2파 감점만
+          점수에 있고, 2파는 깊게(대개 50~61.8%) 되돌리고
+          4파는 얕게 끝나는 깊이 전형의 비대칭은 보지
+          않습니다. 확정된 2파 종점이 1파의 50~85%를
+          되돌린 후보에 +5점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(45종목·전이 1120건)로
+          검증했는데, B 카운트는 컷오프의 6.3%에서
+          현행과 달라졌고 리페인트율은 56.7%에서
+          56.3%로 절대 0.4%p 줄었으며 방향 적중은
+          49.0%에서 48.5%, 바이어스 방향 4주 수익률은
+          약 +0.03%에서 약 -0.08%였습니다. 감소 방향은
+          맞았지만 사전등록 기준(리페인트 상대 20%
+          이상·절대 2%p 이상 감소)에 크게 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체와 방향
+          반전이 각각 3건·1건만 줄어, 2파 깊이 전형만으로는
+          등급 전체가 기준만큼 안정되지 않는다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          5파 가격 속도 둔화(순위 보너스 추가 A/B): 파동
+          성격에서 3파는 가장 강한 추진이고 5파는
+          추진력이 둔화되는 것이 전형인데, 점수에는 3파
+          속도와 거래량·RSI 다이버전스만 있고 5파
+          자체의 가격 속도(로그 길이/기간)가 3파보다
+          느려졌는지는 보지 않습니다. 확정된 5파 속도가
+          3파 속도의 0.8배 이하인 후보에 +5점을 더하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(42종목·전이
+          1043건)로 검증했는데, B 카운트는 컷오프의
+          4.7%에서 현행과 달라졌고 리페인트율은
+          57.6%에서 57.3%로 절대 0.3%p 줄었으며 방향
+          적중은 50.6%에서 51.2%, 바이어스 방향 4주
+          수익률은 약 +0.88%에서 약 +0.85%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게
+          못 미쳐 보너스는 적용하지 않았습니다. 기점
+          교체는 줄었지만 방향 반전이 늘어 일부
+          상쇄돼, 5파 속도 둔화만으로는 등급 전체가
+          기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          5파·1파 기간 균등성(순위 보너스 추가 A/B):
+          균등성 가이드라인은 가격 길이(1파≈5파)만
+          점수에 있고, 5파 기간이 1파 기간과 피보나치
+          비례 범위인지는 보지 않습니다. 확정된 5파
+          기간이 1파 기간의 0.618~1.618배인 후보에
+          +5점을 더하는 안(B)을 새 종목군 사전등록
+          쌍대 A/B(34종목·전이 795건)로 검증했는데, B
+          카운트는 컷오프의 5.2%에서 현행과 달라졌고
+          리페인트율은 56.9%에서 57.4%로 절대 0.5%p
+          늘었으며 방향 적중은 52.1%에서 52.0%,
+          바이어스 방향 4주 수익률은 약 +0.66%에서 약
+          +0.64%였습니다. 사전등록 기준(리페인트 상대
+          20% 이상·절대 2%p 이상 감소)에 크게 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체와
+          방향 반전이 모두 늘어, 기간 균등성만으로는
+          등급 전체가 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 C파 가격 속도(순위 보너스 추가 A/B): C파는
+          조정 안의 추진파라 A파보다 빠르게 움직이는 것이
+          전형인데, 점수에는 C파/A파 길이 비율과 시간
+          대칭만 있고 C파 자체의 가격 속도(로그 길이/기간)가
+          A파보다 빠른지는 보지 않습니다. 확정된 C파 속도가
+          A파보다 빠른 후보에 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(36종목·전이 833건)로
+          검증했는데, B 카운트는 컷오프의 2.0%에서 현행과
+          달라졌고 리페인트율은 56.2%에서 56.5%로 절대
+          0.4%p 늘었으며 방향 적중은 50.7%에서 50.8%,
+          바이어스 방향 4주 수익률은 약 +0.52%에서 약
+          +0.53%였습니다. 사전등록 기준(리페인트 상대 20%
+          이상·절대 2%p 이상 감소)에 크게 못 미쳐 보너스는
+          적용하지 않았습니다. 기점 교체와 방향 반전이 모두
+          늘어, C파 속도 우위만으로는 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 전체 되돌림 깊이(순위 보너스 추가 A/B): 조정
+          깊이 가이드라인은 추진의 38.2~61.8% 되돌림이
+          전형인데, 점수에는 A파 되돌림 비율과 C파/A파
+          비율만 있고 완성된 A-B-C 조정 전체가 추진을
+          얼마나 되돌렸는지(C 종점 기준)는 보지 않습니다.
+          확정된 C파 종점 기준 조정 전체 되돌림 비율이
+          0.382~0.786인 후보에 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(36종목·전이 847건)로
+          검증했는데, B 카운트는 컷오프의 1.4%에서 현행과
+          달라졌고 리페인트율은 54.1%에서 54.4%로 절대
+          0.4%p 늘었으며 방향 적중은 50.5%에서 50.4%,
+          바이어스 방향 4주 수익률은 약 -0.35%에서 약
+          -0.52%였습니다. 사전등록 기준(리페인트 상대 20%
+          이상·절대 2%p 이상 감소)에 크게 못 미쳐 보너스는
+          적용하지 않았습니다. 기점 교체와 방향 반전이 모두
+          늘어, 조정 깊이 전형만으로는 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 B파 가격 속도 둔화(순위 보너스 추가 A/B):
+          B파는 조정 안의 역추세 다리라 A파보다 느리고
+          겹치며 움직이는 것이 전형인데, 점수에는 B파
+          되돌림 비율과 과잉 감점만 있고 B파 자체의 가격
+          속도(로그 길이/기간)가 A파보다 느려졌는지는 보지
+          않습니다. 확정된 B파 속도가 A파보다 느린 후보에
+          +5점을 더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(31종목·전이 763건)로 검증했는데, B 카운트는
+          컷오프의 5.8%에서 현행과 달라졌고 리페인트율은
+          52.8%에서 52.0%로 절대 0.8%p 줄었으며 방향
+          적중은 48.2%에서 48.5%, 바이어스 방향 4주
+          수익률은 약 -0.30%에서 약 -0.39%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게 못
+          미쳐 보너스는 적용하지 않았습니다. 기점 교체는
+          줄었지만 방향 반전이 늘어 일부 상쇄돼, B파 속도
+          전형만으로는 등급 전체가 기준만큼 안정되지
+          않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          4파 가격 속도 둔화(교대·파동 성격 순위 보너스
+          추가 A/B): 교대 법칙은 내부 형태와 2·4파 기간
+          비율로만 채점돼, 급격한 2파와 달리 4파가
+          횡보하며 느리게 움직이는 가격 속도(로그
+          길이/기간) 자체의 둔화는 보지 않습니다. 확정된
+          4파 속도가 2파보다 느린 후보에 +5점을 더하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(40종목·전이
+          1,005건)로 검증했는데, B 카운트는 컷오프의
+          7.7%에서 현행과 달라졌고 리페인트율은 54.7%에서
+          53.9%로 절대 0.8%p 줄었으며 방향 적중은 49.2%에서
+          49.0%, 바이어스 방향 4주 수익률은 약 +0.29%에서
+          약 +0.15%였습니다. 감소 방향은 맞았지만 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 크게 못 미쳐 보너스는 적용하지
+          않았습니다. 기점 교체는 줄었지만 방향 반전이
+          늘어 일부 상쇄돼, 4파 속도 전형만으로는 등급
+          전체가 기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          2파 가격 속도 둔화(파동 성격 순위 보너스
+          추가 A/B): 2파는 추진 뒤의 조정이라 1파보다
+          느리게 되돌리는 것이 전형인데, 점수에는 2파
+          되돌림 비율과 깊이 전형만 있고 2파 자체의
+          가격 속도(로그 길이/기간)가 1파보다
+          느려졌는지는 보지 않습니다. 확정된 2파 속도가
+          1파보다 느린 후보에 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(23종목·전이
+          566건)로 검증했는데, B 카운트는 컷오프의
+          6.0%에서 현행과 달라졌고 리페인트율은 54.4%에서
+          53.7%로 절대 0.7%p 줄었으며 방향 적중은 48.4%에서
+          47.8%, 바이어스 방향 4주 수익률은 약 +1.09%로
+          같았습니다. 감소 방향은 맞았지만 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 크게 못 미쳐 보너스는 적용하지
+          않았습니다. 방향 반전은 줄었지만 기점 교체가
+          늘어 일부 상쇄돼, 2파 속도 전형만으로는 등급
+          전체가 기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 A파 가격 속도 둔화(파동 성격 순위 보너스
+          추가 A/B): A파는 추진이 끝난 뒤의 첫 역추세
+          다리라 마지막 추진 다리인 5파보다 느리게
+          움직이는 것이 전형인데, 점수에는 A파 되돌림
+          비율만 있고 A파 자체의 가격 속도(로그
+          길이/기간)가 5파보다 느려졌는지는 보지
+          않습니다. 확정된 A파 속도가 5파보다 느린
+          후보에 +5점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(33종목·전이 787건)로
+          검증했는데, B 카운트는 컷오프의 6.9%에서
+          현행과 달라졌고 리페인트율은 56.3%에서
+          58.2%로 절대 1.9%p 오히려 늘었으며 방향
+          적중은 51.1%에서 50.4%, 바이어스 방향 4주
+          수익률은 약 -0.32%에서 약 -0.25%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 못 미쳐 보너스는 적용하지
+          않았습니다. 기점 교체는 줄었지만 방향 반전이
+          늘어, 느린 A파는 조정 전형이라기보다 더 큰
+          조정의 초입이라 구조 전체가 교체되는 경우가
+          많다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정 깊이 영역(C파 종점이 직전 4파 영역에서
+          종료하는 순위 보너스 추가 A/B): 깊이
+          가이드라인은 4파가 38.2% 부근·직전 하위 4파
+          영역에서 끝나는지만 채점하고, 완성된 A-B-C
+          조정 전체가 직전 4파 종점 레벨 부근에서
+          끝나는지는 보지 않습니다. 확정된 C파 종점이
+          4파 종점 레벨의 추진 길이 ±18% 이내에서 끝난
+          후보에 +5점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(35종목·전이 862건)로
+          검증했는데, B 카운트는 컷오프의 1.0%에서
+          현행과 달라졌고 리페인트율은 58.2%로 현행과
+          같았으며 방향 적중은 50.1%에서 50.2%,
+          바이어스 방향 4주 수익률은 약 +0.39%에서 약
+          +0.31%였습니다. 사전등록 기준(리페인트 상대
+          20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체
+          증가와 방향 반전 감소가 정확히 상쇄돼, C파
+          종점이 4파 영역에 닿았다는 사실만으로는 완성
+          사이클 판정이 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          조정/추진 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간과 조정 기간이
+          추진의 0.2배 미만인 경우만 채점하고, 완성된
+          A-B-C 조정 전체 기간이 추진 기간과 피보나치
+          비례(0.382·0.618·1배)를 이루는지는 보지
+          않습니다. 확정된 C파 후보에 비율 근접도만큼
+          최대 +5점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(24종목·전이 563건)로
+          검증했는데, B 카운트는 컷오프의 1.1%에서
+          현행과 달라졌고 리페인트율은 55.8%에서
+          56.1%로 오히려 늘었으며 방향 적중은
+          49.4%에서 49.0%, 바이어스 방향 4주 수익률은
+          약 +0.81%에서 약 +0.73%였습니다. 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 못 미쳐 보너스는 적용하지
+          않았습니다. 기점 교체는 줄었지만 방향 반전이
+          더 늘어, 기간 비례 전형만으로는 완성 사이클
+          판정이 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          3파/1파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간 비율이
+          0.3~3.5배를 벗어날 때의 감점만 채점하고, 3파
+          기간이 1파 기간과 피보나치 비례
+          (0.618·1·1.618·2.618배)를 이루는지는 보지
+          않습니다. 확정된 3파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(27종목·전이 667건)로
+          검증했는데, B 카운트는 컷오프의 4.3%에서
+          현행과 달라졌고 리페인트율은 57.1%에서
+          57.7%로 오히려 늘었으며 방향 적중은
+          47.7%에서 47.9%, 바이어스 방향 4주 수익률은
+          약 -1.16%에서 약 -1.26%였습니다. 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 못 미쳐 보너스는 적용하지
+          않았습니다. 기점 교체와 방향 반전이 모두
+          늘어, 기간 비례 전형에 맞는 3파를 끌어올려도
+          등급 전체가 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          2파/1파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간 비율이
+          0.3~3.5배를 벗어날 때의 감점만 채점하고, 2파
+          기간이 1파 기간과 피보나치 비례
+          (0.382·0.618·1·1.618배)를 이루는지는 보지
+          않습니다. 확정된 2파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(47종목·전이
+          1,166건)로 검증했는데, B 카운트는 컷오프의
+          8.4%에서 현행과 달라졌고 리페인트율은
+          57.1%에서 56.8%로 절대 0.3%p 줄었으며 방향
+          적중은 49.7%로 같았고 바이어스 방향 4주
+          수익률은 약 -0.73%에서 약 -0.79%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게
+          못 미쳐 보너스는 적용하지 않았습니다. 기점
+          교체·방향 반전이 각각 2건씩만 줄어, 기간
+          비례 전형에 맞는 2파를 끌어올려도 등급
+          전체가 기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          4파/3파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간 비율이
+          0.3~3.5배를 벗어날 때의 감점만 채점하고, 4파
+          기간이 3파 기간과 피보나치 비례
+          (0.382·0.618·1배)를 이루는지는 보지
+          않습니다. 확정된 4파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(37종목·전이 894건)로
+          검증했는데, B 카운트는 컷오프의 5.3%에서
+          현행과 달라졌고 리페인트율은 56.0%에서
+          55.8%로 절대 0.2%p 줄었으며 방향 적중은
+          49.7%에서 50.0%, 바이어스 방향 4주
+          수익률은 약 -0.60%에서 약 -0.54%였습니다.
+          감소 방향은 맞았지만 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게
+          못 미쳐 보너스는 적용하지 않았습니다. 방향
+          반전은 줄었지만 기점 교체가 늘어, 기간 비례
+          전형에 맞는 4파를 끌어올려도 등급 전체가
+          기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          5파/3파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간 비율이
+          0.3~3.5배를 벗어날 때의 감점만 채점하고, 5파
+          기간이 3파 기간과 피보나치 비례
+          (0.382·0.618·1배)를 이루는지는 보지
+          않습니다. 확정된 5파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(39종목·전이 891건)로
+          검증했는데, B 카운트는 컷오프의 4.8%에서
+          현행과 달라졌고 리페인트율은 56.7%에서
+          55.7%로 절대 1.0%p 줄었으며 방향 적중은
+          48.7%로 같았고 바이어스 방향 4주 수익률은
+          약 -0.23%에서 약 -0.10%였습니다. 감소
+          방향은 맞았지만 사전등록 기준(리페인트 상대
+          20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          보너스는 적용하지 않았습니다. 기점 교체·
+          방향 반전이 모두 줄고 라벨 전진이 늘었지만,
+          기간 비례 전형에 맞는 5파를 끌어올려도 등급
+          전체가 기준만큼 안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          B파/A파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 시간 비례는 3파/1파 기간 비율이
+          0.3~3.5배를 벗어날 때의 감점만 채점하고,
+          추진 뒤 조정에서 B파 기간이 A파 기간과
+          피보나치 비례(0.382·0.618·1·1.618배)를
+          이루는지는 보지 않습니다. 확정된 B파 종점
+          후보에 비율 근접도만큼 최대 +5점을 더하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(44종목·
+          전이 1,093건)로 검증했는데, B 카운트는
+          컷오프의 5.4%에서 현행과 달라졌고
+          리페인트율은 58.2%에서 58.6%로 오히려
+          늘었으며 방향 적중은 50.5%에서 51.2%,
+          바이어스 방향 4주 수익률은 약 -1.36%에서
+          약 -1.10%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 보너스는 적용하지 않았습니다. 기점
+          교체·방향 반전이 모두 늘어, 기간 비례
+          전형에 맞는 B파를 끌어올려도 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          C파/A파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 기간 피보나치 비례 쌍은 조정/추진·
+          3파/1파·2파/1파·4파/3파·5파/3파·B파/A파까지
+          측정됐고, 조정 내부의 두 추진성 다리인
+          C파 기간이 A파 기간과 피보나치 비례
+          (0.382·0.618·1·1.618배)를 이루는지는 보지
+          않습니다. 확정된 C파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(35종목·전이
+          874건)로 검증했는데, B 카운트는 컷오프의
+          5.5%에서 현행과 달라졌고 리페인트율은
+          54.7%에서 54.6%로 절대 0.1%p만 줄었으며
+          방향 적중은 51.6%에서 50.9%, 바이어스
+          방향 4주 수익률은 약 +1.48%에서 약
+          +1.44%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 보너스는 적용하지 않았습니다. 기점
+          교체는 늘고 방향 반전은 줄어, 기간 비례
+          전형에 맞는 C파를 끌어올려도 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          C파/B파 기간 피보나치 비례(순위 보너스 추가
+          A/B): 기간 피보나치 비례 쌍은 조정/추진·
+          3파/1파·2파/1파·4파/3파·5파/3파·B파/A파·
+          C파/A파까지 측정됐고, 조정 내부에서 C파
+          기간이 직전 B파 기간과 피보나치 비례
+          (0.382·0.618·1·1.618배)를 이루는지는 보지
+          않습니다. 확정된 C파 종점 후보에 비율
+          근접도만큼 최대 +5점을 더하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(23종목·전이
+          539건)로 검증했는데, B 카운트는 컷오프의
+          4.5%에서 현행과 달라졌고 리페인트율은
+          54.4%에서 54.5%로 오히려 늘었으며 방향
+          적중은 50.4%에서 51.0%, 바이어스 방향
+          4주 수익률은 약 +0.50%에서 약
+          +0.61%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 보너스는 적용하지 않았습니다. 기점
+          교체는 늘고 방향 반전은 줄어, 기간 비례
+          전형에 맞는 C파를 끌어올려도 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          교대 법칙 복잡도 교대(가이드라인 항 추가
+          A/B): 교대 법칙은 형태(급격형 vs 횡보형)·
+          깊이·기간 축이 측정됐지만, 2파가 단순한
+          A-B-C(지그재그·플랫)면 4파는 복합한
+          형태(삼각형·복합 조정)로 갈린다는 복잡도
+          축은 보지 않습니다. 실제 형태가 모두
+          분류된 후보에서 복잡도가 갈리면 +2점,
+          같으면 -2점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(34종목·전이 838건)로
+          검증했는데, B 카운트는 컷오프의 2.9%에서
+          현행과 달라졌고 리페인트율은 56.0%에서
+          56.2%로 오히려 늘었으며 방향 적중은
+          51.1%로 같았고 바이어스 방향 4주
+          수익률은 약 +0.68%에서 약 +0.65%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 못 미쳐 항은 적용하지
+          않았습니다. 방향 반전은 줄었지만 기점
+          교체가 늘어, 복잡도 교대 전형에 맞는
+          카운트를 끌어올려도 등급 전체가
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          C파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          조정의 종결 다리인 C파(추진성 5파동 또는
+          종결 대각삼각형으로 세분되며 그 종료가 조정
+          완료 판정의 중심)의 세분이 검증된 카운트와
+          A·B파만 검증된 카운트가 같은 등급을
+          받습니다. C파 세분 pass에 +2점을 더하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(33종목·
+          전이 821건)로 검증했는데, B 카운트는
+          컷오프의 3.4%에서 현행과 달라졌고
+          리페인트율은 56.2%로 같았으며 방향 적중은
+          48.5%에서 48.7%, 바이어스 방향 4주
+          수익률은 약 -0.01%에서 약 0.00%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 못 미쳐 가중은 적용하지
+          않았습니다. 방향 반전은 줄었지만 기점
+          교체가 늘어, 조정 종결 다리의 세분 확인
+          만으로는 카운트 등급이 안정되지 않는다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          5파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          추진의 종결 다리인 5파(추진성 5파동 또는
+          종결 대각삼각형으로 세분되며 그 종료가 추진
+          완료 판정의 중심)의 세분이 검증된 카운트와
+          다른 다리만 검증된 카운트가 같은 등급을
+          받습니다. 5파 세분 pass에 +2점을 더하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(41종목·
+          전이 1,018건)로 검증했는데, B 카운트는
+          컷오프의 1.4%에서 현행과 달라졌고
+          리페인트율은 56.8%에서 57.1%로 오히려
+          늘었으며 방향 적중은 60.4%에서 60.2%,
+          바이어스 방향 4주 수익률은 약 -0.50%에서
+          약 -0.73%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 가중은 적용하지 않았습니다. 방향
+          반전은 줄었지만 기점 교체가 늘어, 추진
+          종결 다리의 세분 확인만으로는 카운트 등급이
+          안정되지 않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          1파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          추진의 기점 다리인 1파(추진성 5파동 또는
+          선행 대각삼각형으로 세분되며 그 구조 확인이
+          기점 고정·2파 무효화선 판정의 중심)의 세분이
+          검증된 카운트와 다른 다리만 검증된 카운트가
+          같은 등급을 받습니다. 1파 세분 pass에 +2점을
+          더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(38종목·전이 907건)로 검증했는데, B
+          카운트는 컷오프의 2.9%에서 현행과 달라졌고
+          리페인트율은 57.1%에서 57.7%로 오히려
+          늘었으며 방향 적중은 49.0%에서 48.9%,
+          바이어스 방향 4주 수익률은 약 +0.11%에서
+          약 +0.13%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 가중은 적용하지 않았습니다. 기점 교체와
+          방향 반전이 모두 늘어, 기점 다리의 세분
+          확인만으로는 카운트 등급이 안정되지 않는다는
+          확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          2파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          추진의 첫 조정 다리인 2파(3파동으로 세분되며
+          그 종료가 3파 개시와 2파 무효화선 판정의
+          중심)의 세분이 검증된 카운트와 다른 다리만
+          검증된 카운트가 같은 등급을 받습니다. 2파
+          세분 pass에 +2점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(26종목·전이 623건)로
+          검증했는데, B 카운트는 컷오프의 5.0%에서
+          현행과 달라졌고 리페인트율은 58.4%에서
+          58.1%로 절대 0.3%p만 줄었으며 방향 적중은
+          48.9%에서 49.4%, 바이어스 방향 4주
+          수익률은 약 -1.32%에서 약 -1.11%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 크게 못 미쳐 가중은
+          적용하지 않았습니다. 기점 교체만 2건 줄고
+          방향 반전은 같아, 첫 조정 다리의 세분 확인
+          만으로는 카운트 등급이 기준만큼 안정되지
+          않는다는 확인입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          4파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          추진의 둘째 조정 다리인 4파(3파동으로 세분되며
+          그 종료가 5파 개시와 4파 무효화선 판정의
+          중심이고 2파와의 교대 비교 대상)의 세분이
+          검증된 카운트와 다른 다리만 검증된 카운트가
+          같은 등급을 받습니다. 4파 세분 pass에 +2점을
+          더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(39종목·전이 984건)로 검증했는데, B
+          카운트는 컷오프의 4.9%에서 현행과 달라졌고
+          리페인트율은 52.3%에서 51.8%로 절대 0.5%p만
+          줄었으며 방향 적중은 49.9%에서 50.2%,
+          바이어스 방향 4주 수익률은 약 -0.16%에서
+          약 +0.04%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게 못
+          미쳐 가중은 적용하지 않았습니다. 기점 교체와
+          방향 반전이 모두 조금 줄었지만 기준에는 한참
+          모자라, 둘째 조정 다리의 세분 확인만으로는
+          카운트 등급이 기준만큼 안정되지 않는다는
+          확인입니다. 이로써 1·2·3·4·5·C파 전 구간의
+          단독 세분 가중이 모두 같은 결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          A파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          조정의 첫 다리인 A파(지그재그·플랫에서는
+          추진성 5파동, 삼각형에서는 3파동으로 세분되며
+          그 구조 확인이 조정 개시 판정의 중심)의 세분이
+          검증된 카운트와 다른 다리만 검증된 카운트가
+          같은 등급을 받습니다. A파 세분 pass에 +2점을
+          더하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(34종목·전이 854건)로 검증했는데, B
+          카운트는 컷오프의 6.9%에서 현행과 달라졌고
+          리페인트율은 49.2%에서 50.1%로 오히려
+          늘었으며 방향 적중은 49.2%에서 49.7%,
+          바이어스 방향 4주 수익률은 약 +0.44%에서
+          약 +0.48%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 가중은 적용하지 않았습니다. 기점 교체와
+          방향 반전이 모두 늘어, 조정 개시 다리의 세분
+          확인만으로는 카운트 등급이 안정되지 않는다는
+          확인입니다. 이로써 1·2·3·4·5·A·C파 단독
+          세분 가중이 모두 같은 결론으로 닫혔고 남은
+          구간은 B파뿐입니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          B파 세분 검증 추가 가중(세분 점수 항 추가
+          A/B): 세분 점수는 모든 구간이 같은 가중이라,
+          조정의 중간 다리인 B파(3파동으로 세분되며
+          그 종료가 C파 개시와 조정 형태 판별의
+          중심)의 세분이 검증된 카운트와 다른 다리만
+          검증된 카운트가 같은 등급을 받습니다. B파
+          세분 pass에 +2점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(33종목·전이 800건)로
+          검증했는데, B 카운트는 컷오프의 5.3%에서
+          현행과 달라졌고 리페인트율은 50.9%에서
+          51.1%로 오히려 늘었으며 방향 적중은 48.6%에서
+          48.5%, 바이어스 방향 4주 수익률은 약 -0.38%에서
+          약 -0.42%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 가중은 적용하지 않았습니다. 방향
+          반전은 줄었지만 기점 교체가 늘어, 조정
+          중간 다리의 세분 확인만으로는 카운트 등급이
+          안정되지 않는다는 확인입니다. 이로써
+          1·2·3·4·5·A·B·C파 전 구간의 단독 세분
+          가중이 모두 같은 결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 deep verified 추가 가중(세분 점수 항
+          추가 A/B): 세분 pass 가중은 하위 다리까지
+          재귀 검증된 deep verified가 +3.5점, 그 외
+          pass가 +2.5점으로 차이 1점뿐이라, 1단계만
+          확인된 카운트와 2단계까지 확인된 카운트가
+          거의 같은 등급을 받습니다. deep verified
+          pass에 +2점을 더하는 안(B)을 새 종목군
+          사전등록 쌍대 A/B(39종목·전이 955건)로
+          검증했는데, B 카운트는 컷오프의 10.8%에서
+          현행과 달라졌고 리페인트율은 55.8%에서
+          55.9%로 오히려 늘었으며 방향 적중은 49.1%로
+          동일, 바이어스 방향 4주 수익률은 약 -0.25%에서
+          약 -0.05%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 가중은 적용하지 않았습니다. 방향
+          반전은 줄었지만 기점 교체가 늘어, 검증
+          깊이를 더 무겁게 쳐도 카운트 등급이
+          안정되지 않는다는 확인입니다. 이로써 세분
+          가중 축은 구간·깊이 양쪽 모두 같은 결론으로
+          닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 warn 완료 다리 감점 강화(세분 점수 항
+          A/B): 세분 pass 추가 가중은 구간·깊이 양쪽
+          모두 닫혔고, 남은 세분 축은 내부 구조가
+          모호한 warn의 감점입니다. 완료 다리 warn
+          감점은 -3점, 형성 중 다리는 -1.25점이라
+          완료 다리의 구조가 모호한 카운트와 전
+          다리가 확인된 카운트의 등급 차이가 작습니다.
+          완료 다리 감점을 -5점으로 강화하는 안(B)을
+          새 종목군 사전등록 쌍대 A/B(28종목·전이
+          674건)로 검증했는데, B 카운트는 컷오프의
+          16.8%에서 현행과 달라졌고 리페인트율은
+          53.0%에서 54.7%로 오히려 늘었으며 방향
+          적중은 51.3%에서 51.1%, 바이어스 방향 4주
+          수익률은 약 -0.17%에서 약 +0.02%였습니다.
+          사전등록 기준(리페인트 상대 20% 이상·절대
+          2%p 이상 감소)에 못 미쳐 감점은 적용하지
+          않았습니다. 방향 반전은 조금 줄었지만 기점
+          교체가 늘어, 모호한 완료 다리를 더 무겁게
+          벌해도 카운트 등급이 안정되지 않는다는
+          확인입니다. 이로써 세분 점수 항의 가중
+          조정은 pass·warn 양쪽 모두 같은 결론으로
+          닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 fail 감점 강화(세분 점수 항 A/B): 세분
+          pass 추가 가중과 warn 감점 강화는 모두
+          닫혔고, 남은 세분 축은 내부 구조가 기대와
+          정반대로 확정된 fail의 감점입니다. fail
+          감점은 -10점에 모순 캡과 2개 이상 기각이
+          함께 걸립니다. 감점을 -14점으로 강화하는
+          안(B)을 새 종목군 사전등록 쌍대 A/B(31종목·
+          전이 738건)로 검증했는데, B 카운트는
+          컷오프의 6.8%에서 현행과 달라졌고
+          리페인트율은 55.1%에서 55.4%로 오히려
+          늘었으며 방향 적중은 51.0%에서 51.2%,
+          바이어스 방향 4주 수익률은 약 +0.05%에서
+          약 +0.07%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 감점은 적용하지 않았습니다. 방향
+          반전은 조금 줄었지만 기점 교체가 늘어,
+          모순 다리를 더 무겁게 벌해도 카운트 등급이
+          안정되지 않는다는 확인입니다. 이로써 세분
+          점수 항의 가중 조정은 pass·warn·fail 전부
+          같은 결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 warn 형성 중 다리 감점 강화(세분 점수 항
+          A/B): 세분 가중 조정은 pass·warn 완료 다리·
+          fail 모두 닫혔고, 남은 세분 축은 내부 구조가
+          모호한 형성 중 다리(마지막 피벗이 확정 전인
+          다리)의 warn 감점입니다. 형성 중 다리 감점은
+          -1.25점, 완료 다리는 -3점이라 형성 중 다리가
+          모호한 카운트와 전 다리가 확인된 카운트의
+          등급 차이가 작습니다. 형성 중 감점을 -2.5점으로
+          강화하는 안(B)을 새 종목군 사전등록 쌍대
+          A/B(28종목·전이 705건)로 검증했는데, B
+          카운트는 컷오프의 3.7%에서 현행과 달라졌고
+          리페인트율은 53.8%에서 54.3%로 오히려
+          늘었으며 방향 적중은 54.4%에서 54.6%,
+          바이어스 방향 4주 수익률은 약 +0.15%에서
+          약 +0.22%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못
+          미쳐 감점은 적용하지 않았습니다. 기점 교체와
+          방향 반전이 모두 늘어, 형성 중 다리의
+          모호함을 더 무겁게 벌해도 카운트 등급이
+          안정되지 않는다는 확인입니다. 이로써 세분
+          점수 항의 가중 조정은 형성 중 다리 warn까지
+          전부 같은 결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 확인 불가 완료 다리 감점 강화(세분 점수 항
+          A/B): 세분 가중 조정은 pass·warn·fail 모두
+          닫혔고, 남은 세분 분기는 확인 불가입니다.
+          8봉 이상 이어진 완료 다리인데 내부 구조를
+          확인할 수 없으면 -1.5점, warn 완료 다리(-3점)의
+          절반입니다. 이 감점을 -3점으로 강화하는 안(B)을
+          새 종목군 사전등록 쌍대 A/B(45종목·전이
+          1,130건)로 검증했는데, B 카운트는 컷오프의
+          0.1%에서만 현행과 달라졌고 리페인트율은
+          57.1%에서 57.2%로 오히려 늘었으며 방향 적중은
+          49.5%에서 49.4%, 바이어스 방향 4주 수익률은
+          약 -0.14%로 같았습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 못 미쳐
+          감점은 적용하지 않았습니다. 확인 불가 다리
+          감점은 카운트 선택을 거의 움직이지 못하는
+          항이라는 확인입니다. 이로써 세분 점수 항의
+          가중 조정은 확인 불가 분기까지 전부 같은
+          결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 확인 불가 형성 중 다리 감점 추가(세분 점수
+          항 A/B): 세분 가중 조정은 pass·warn·fail·확인
+          불가 완료 다리 모두 닫혔고, 남은 세분 분기는
+          확인 불가 형성 중 다리입니다. 마지막 피벗이
+          확정 전인 다리의 내부 구조를 확인할 수 없으면
+          감점이 0인데, 같은 형성 중 다리가 warn이면
+          -1.25점이라 증거 없는 카운트가 모호함이 확인된
+          카운트보다 등급에서 유리합니다. 형성 중 확인
+          불가에 -1.25점 감점을 추가하는 안(B)을 새
+          종목군 사전등록 쌍대 A/B(36종목·전이 890건)로
+          검증했는데, B 카운트는 컷오프의 2.4%에서
+          현행과 달라졌고 리페인트율은 58.1%에서
+          57.8%로 조금 줄었으며 방향 적중은 48.4%에서
+          48.8%, 바이어스 방향 4주 수익률은 약 -0.67%
+          에서 약 -0.45%였습니다. 사전등록 기준(리페인트
+          상대 20% 이상·절대 2%p 이상 감소)에 크게 못
+          미쳐 감점은 적용하지 않았습니다. 기점 교체와
+          방향 반전이 조금씩 줄어 방향은 가설과 같았으나
+          크기가 작아, 증거 없는 형성 중 다리에 감점을
+          매겨도 카운트 등급이 의미 있게 안정되지
+          않는다는 확인입니다. 이로써 세분 점수 항의
+          가중 조정은 형성 중 확인 불가까지 전부 같은
+          결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          세분 확인 불가 짧은 완료 다리 감점 강화(세분
+          점수 항 A/B): 세분 가중 조정은 pass·warn·fail·
+          확인 불가 긴 완료·형성 중 다리 모두 닫혔고,
+          마지막으로 남은 세분 분기는 확인 불가 짧은
+          완료 다리입니다. 8봉 미만 완료 다리의 내부
+          구조를 확인할 수 없으면 -0.5점, 8봉 이상이면
+          -1.5점이라 증거 없는 짧은 다리가 많은
+          카운트(상위 다리의 하위 피벗 재카운트일 수
+          있음)는 감점이 거의 쌓이지 않습니다. 짧은
+          완료 다리 감점을 -1.5점으로 강화하는 안(B)을
+          새 종목군 사전등록 쌍대 A/B(37종목·전이
+          909건)로 검증했는데, B 카운트는 컷오프의
+          5.9%에서 현행과 달라졌고 리페인트율은 56.5%
+          에서 55.9%로 조금 줄었으며 방향 적중은
+          50.1%로 같고 바이어스 방향 4주 수익률은 약
+          -0.61%에서 약 -0.81%였습니다. 사전등록
+          기준(리페인트 상대 20% 이상·절대 2%p 이상
+          감소)에 크게 못 미쳐 감점은 적용하지
+          않았습니다. 기점 교체는 줄었지만 방향 반전이
+          늘어 상쇄돼, 증거 없는 짧은 완료 다리를 더
+          무겁게 벌해도 카운트 등급이 의미 있게
+          안정되지 않는다는 확인입니다. 이로써 세분
+          점수 항의 가중 조정은 짧은 완료 다리까지 전부
+          같은 결론으로 닫혔습니다.
+        </p>
+      )}
+      {repaintLine && (
+        <p className="text-xs text-[var(--dim)]">
+          11라운드 규모 항 기울기 강화(순위 차수 선택
+          A/B, 2026-12-16 사전등록): 완성도·세분·규칙·
+          병합·후보 상한·사전순위·규모 7개 단일 변경을
+          합성 정답 카운트 개발 시드 120개에서 선별해
+          규모 항 기울기 8→10·상한 28→32만 기준
+          (ΔF1 +0.015 이상)을 통과했고(ΔF1 +0.020,
+          리페인트12 -2.5%p), 신선한 홀드아웃 300개에서
+          F1 0.576→0.586(+0.010, 쌍대 CI +0.001..+0.021,
+          6승 0패 294무), 리페인트12 22.0%→21.7%로
+          채택했습니다. 합성 정답 기준의 작은 효과라
+          전문가 라벨·실데이터 리페인트·방향 우위
+          괴리는 그대로이며, 점수는 8.7점을 유지합니다.
+          나머지 6개 변경은 기준 미달로 적용하지
+          않았습니다.
+        </p>
+      )}
       {gradeLine && (
         <p className="text-xs text-[var(--dim)]">
           세분 등급별 제안: {gradeLine} — 파동 가중치는 이미 등급에 따라
@@ -6633,6 +7793,8 @@ function WavePanel(props: {
               {el.scoreParts.ruleRank} · 최근성(¼ 반영){" "}
               {el.scoreParts.recency >= 0 ? "+" : ""}
               {el.scoreParts.recency} · 크기 +{el.scoreParts.magnitude}
+              {el.scoreParts.completeness !== 0 &&
+                ` · 다리 수 감점 ${el.scoreParts.completeness}`}
               {el.scoreParts.weakCliff !== 0 &&
                 ` · 약한 적합 감점 ${el.scoreParts.weakCliff}`}
               {el.scoreParts.resolution !== 0 &&
@@ -6764,6 +7926,7 @@ function WavePanel(props: {
                       순위 내역: 적합 {a.parts.rule}의 절반 {a.parts.ruleRank} · 최근성(¼){" "}
                       {a.parts.recency >= 0 ? "+" : ""}
                       {a.parts.recency} · 크기 +{a.parts.magnitude}
+                      {a.parts.completeness !== 0 && ` · 다리 수 ${a.parts.completeness}`}
                       {a.parts.weakCliff !== 0 && ` · 약한 적합 ${a.parts.weakCliff}`}
                       {a.parts.resolution !== 0 && ` · 해상도 ${a.parts.resolution}`}
                       {a.parts.merge !== 0 && ` · 병합 ${a.parts.merge}`}
@@ -6779,6 +7942,14 @@ function WavePanel(props: {
                         )
                         .join(" → ")}
                     </span>
+                    {(() => {
+                      const altProj = countTimeProjection(a.points, a.currentWave);
+                      return altProj ? (
+                        <span className="num block text-xs leading-5 text-cyan-200/80">
+                          {projectionLine(altProj)}
+                        </span>
+                      ) : null;
+                    })()}
                   </li>
                 ))}
               </ul>
@@ -6849,6 +8020,10 @@ function WavePanel(props: {
               </ul>
             </>
           )}
+          {(() => {
+            const timeProj = countTimeProjection(el.points, el.currentWave);
+            return timeProj ? <TimeProjectionView p={timeProj} /> : null;
+          })()}
           {el.invalidation && (
             <div
               className={`mt-3 rounded-xl px-3 py-2.5 text-[13px] ${

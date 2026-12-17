@@ -4428,16 +4428,22 @@ function recencyTerms(args: {
  * both a grand impulse (log 0.9) and a recount of its last leg
  * (log 0.29), so size never differentiated the two readings and
  * recency decided alone. Beyond the old saturation point the term
- * now grows logarithmically (+6 per doubling, capped at 24): a
+ * now grows logarithmically (+10 per doubling, capped at 32): a
  * structure explaining several times more price movement ranks
  * ahead of its own sub-leg recount, without letting grand-degree
  * counts run away (the resolution penalty still applies).
+ * Slope 8->10 / cap 28->32 in round 11 (pre-registered 2026-12-16,
+ * DATA-PLAN.md): dev seeds 11001-11120 count F1 +0.020, repaint12
+ * -2.5%p; fresh holdout 12001-12300 F1 0.576 -> 0.586 (+0.010,
+ * paired bootstrap 95% CI +0.001..+0.021, 6 wins / 0 losses /
+ * 294 ties), repaint12 22.0% -> 21.7%. Synthetic truth only; the
+ * effect is concentrated in a few degree-choice flips.
  */
 function magnitudeTerm(moveLog: number, baseThresholdPct: number): number {
   const ratio =
     moveLog / Math.max(0.001, ((baseThresholdPct / 100) * 6));
   if (ratio <= 1) return 14 * Math.max(0, ratio);
-  return Math.min(28, 14 + 8 * Math.log2(ratio));
+  return Math.min(32, 14 + 10 * Math.log2(ratio));
 }
 
 /**
@@ -4483,7 +4489,17 @@ function subdivisionTerm(
  */
 const RANK_W_RULE = 0.5;
 const RANK_W_RECENCY = 0.25;
-const RANK_W_COMPLETENESS = 0;
+/** Completeness x-0.25 (rounds 9-10, pre-registered holdouts
+ *  2026-12-16): a per-point penalty, not a credit. Lower-degree
+ *  recounts of the latest leg carry more legs and collect more
+ *  rule-fit points, so each extra pivot pays ~0.3 ranking points.
+ *  x-0.5 scored higher on its holdout (F1 +0.040) but broke the
+ *  running-triangle textbook case, so x-0.25 was re-registered and
+ *  confirmed on 300 fresh textbook-subdivision seeds (9001-9300):
+ *  count F1 0.526 -> 0.550 (paired CI +0.021..+0.030), 12-bar
+ *  repaint 29.6% -> 28.3%, together with the cap raise below;
+ *  v1 guardrail F1 +0.011, repaint12 -0.3%p. Synthetic truth only. */
+const RANK_W_COMPLETENESS = -0.25;
 
 /** Merged-pivot candidates scored per scan. 1200 -> 3000 (pre-
  *  registered holdout A/B 2026-12-16): at 1200 a near-exact count
@@ -4491,8 +4507,9 @@ const RANK_W_COMPLETENESS = 0;
  *  repaint 40.2% -> 34.9% (paired 95% CI -6.0..-4.2%p), count F1
  *  +0.006. Cost: +15% on the synthetic benchmark, +35% on S&P
  *  monthly windows, up to ~+50% on a 1600-bar random-walk
- *  walk-forward. */
-const MERGED_SEQ_CAP = 3000;
+ *  walk-forward. 3000 -> 6000 in round 9 (same holdout as the
+ *  completeness penalty above; combined runtime +~20%). */
+const MERGED_SEQ_CAP = 6000;
 
 /** Ranking total decomposition. Every component is exposed so the
  *  displayed 순위값 can be re-added by hand: ruleRank (rule fit x
@@ -6135,7 +6152,22 @@ function scanImpulse(
   const altKeys: { dir: 1 | -1; originIdx: number; lastLabel: string }[] = [];
   const bestOriginIdx = best.pivots[0]?.idx ?? 0;
   const bestLastLabel = best.labels[best.pivots.length - 1] ?? "?";
-  for (const { cand, ctx: actx } of found.slice(1)) {
+  // Alternate slots (round 19, adopted): rank the remaining candidates
+  // by total minus 6 per pivot, primary unchanged. Frost & Prechter 2.6
+  // keep the preferred count plus the next-likeliest counts; expert
+  // alternates are simpler (fewer pivots) than the engine's long fits.
+  // Synthetic holdout top-3 F1 0.490 -> 0.621, expert labels 0.175 ->
+  // 0.345, alt cover -1.65%p (user accepted, limit 2%p). bench/PREREG.md.
+  const altLen = Number((globalThis as any).__EW_FLAGS?.altLen ?? 6);
+  const altPool =
+    altLen > 0
+      ? found
+          .slice(1)
+          .map((e, i) => ({ e, i, k: e.cand.total - altLen * e.cand.pivots.length }))
+          .sort((a, b) => b.k - a.k || a.i - b.i)
+          .map((x) => x.e)
+      : found.slice(1);
+  for (const { cand, ctx: actx } of altPool) {
     if (alternates.length >= 2) break;
     const originIdx = cand.pivots[0]?.idx ?? 0;
     const lastLabel = cand.labels[cand.pivots.length - 1] ?? "?";
@@ -14210,9 +14242,29 @@ export function nestedChildCount(
     free.staleBars < 15 &&
     free.unexplainedMovePct <= free.thresholdPct * 1.5 &&
     !free.currentWave.includes("직전 구조");
+  // The nested count itself can be the dead structure: when the
+  // parent count ended long ago, its last leg traps the child in an
+  // old window (SOL weekly: triangle ending 2024-09, 117 bars stale,
+  // while the free count ended 5 bars ago) and the reference count
+  // draws entirely off the visible chart. A nested count that is
+  // stale by the engine's own definition (>=15 bars past its last
+  // pivot) must yield to a free count whose last pivot is at least
+  // 10 bars fresher, even if that free count is itself a completed
+  // structure — it is still the reading that reaches current price.
+  // Survey 2026-12-16 (199-symbol catalog): 8 symbols had a nested
+  // reference >180 days stale with a much fresher free count.
+  const staleNestedYields = (
+    free: ElliottResult | null,
+    nestedCount: ElliottResult,
+  ): boolean =>
+    free != null &&
+    free.points.length >= 3 &&
+    nestedCount.staleBars >= 15 &&
+    free.staleBars + 10 <= nestedCount.staleBars;
   const yieldToFree = (
     free: ElliottResult,
     nestedCount: ElliottResult,
+    staleYield = false,
   ): ElliottResult => {
     const base = standalone(free);
     if (!base) return free;
@@ -14252,9 +14304,11 @@ export function nestedChildCount(
       ].slice(0, 3),
       flags: [
         ...free.flags,
-        base.nested?.state === "agreeing"
-          ? `이 카운트는 상위 ${parentLabel} 카운트와 같은 추진·조정 구조(추진 종점·조정 피벗 가격 일치)를 이 시간봉 해상도로 다시 센 것으로, 등급 충돌이 아니라 같은 위치 판단입니다. 피벗이 더 정밀해 기준 카운트로 표시하고, 현재 구간 세분 카운트(적합 ${nestedCount.score})는 대안으로 남겼습니다.`
-          : `상위 ${parentLabel} ${activeLeg.label}파 구간 안에 세분하면 규칙 적합 ${nestedCount.score}·순위값 ${Math.round(nestedCount.scoreParts.total)}의 작은 구조만 남고, 구간을 벗어난 이 카운트(적합 ${free.score}·순위값 ${Math.round(free.scoreParts.total)})가 훨씬 강해 기준 카운트로 우선 표시합니다 — 상위 카운트와 등급이 충돌하니 상위 카운트가 틀렸을 가능성을 함께 보세요. 중첩 카운트는 대안으로 남겼습니다.`,
+        staleYield
+          ? `상위 ${parentLabel} ${activeLeg.label}파 구간 안의 중첩 카운트는 마지막 피벗이 ${nestedCount.staleBars}봉 전이라 현재 구간을 설명하지 못해, 마지막 피벗이 ${free.staleBars}봉 전인 이 별도 카운트(적합 ${free.score})를 기준 카운트로 우선 표시합니다 — 상위 카운트가 오래전에 끝난 구조일 가능성을 함께 보세요. 중첩 카운트는 대안으로 남겼습니다.`
+          : base.nested?.state === "agreeing"
+            ? `이 카운트는 상위 ${parentLabel} 카운트와 같은 추진·조정 구조(추진 종점·조정 피벗 가격 일치)를 이 시간봉 해상도로 다시 센 것으로, 등급 충돌이 아니라 같은 위치 판단입니다. 피벗이 더 정밀해 기준 카운트로 표시하고, 현재 구간 세분 카운트(적합 ${nestedCount.score})는 대안으로 남겼습니다.`
+            : `상위 ${parentLabel} ${activeLeg.label}파 구간 안에 세분하면 규칙 적합 ${nestedCount.score}·순위값 ${Math.round(nestedCount.scoreParts.total)}의 작은 구조만 남고, 구간을 벗어난 이 카운트(적합 ${free.score}·순위값 ${Math.round(free.scoreParts.total)})가 훨씬 강해 기준 카운트로 우선 표시합니다 — 상위 카운트와 등급이 충돌하니 상위 카운트가 틀렸을 가능성을 함께 보세요. 중첩 카운트는 대안으로 남겼습니다.`,
       ],
     };
   };
@@ -14266,8 +14320,13 @@ export function nestedChildCount(
     // becomes the primary (see yieldToFree above).
     let alternates = constrained.alternates;
     const notes: string[] = [];
-    if (constrained.score <= 80) {
+    // Round 13 (bench/PREREG.md, adopted): always read the free count so
+    // the other-degree interpretation can stand as an alternate.
+    {
       const free = elliott(childBars, sensitivity, { fineBars });
+      if (free && staleNestedYields(free, constrained)) {
+        return yieldToFree(free, constrained, true);
+      }
       if (
         free &&
         free.points.length >= 6 &&
@@ -14290,12 +14349,33 @@ export function nestedChildCount(
         const injected = injectFreeAlternate(constrained, free);
         alternates = injected.alternates;
         notes.push(injected.note);
+      } else if (
+        free &&
+        free.points.length >= 4 &&
+        (free.direction !== constrained.direction ||
+          Math.abs((free.points[0]?.t ?? 0) - (constrained.points[0]?.t ?? 0)) > 14 * 86400) &&
+        !alternates.some(
+          (a) =>
+            a.direction === free.direction &&
+            Math.abs(a.originT - (free.points[0]?.t ?? 0)) <= 14 * 86400,
+        )
+      ) {
+        // Round 13 (adopted): the reading outside the parent-leg
+        // constraint is the other-degree interpretation Elliott
+        // practice keeps as an alternate, even when it does not fit
+        // better. Total alternates stay at two. Holdout (S&P, Brent,
+        // BTC): rewritten counts already shown as an alternate 53
+        // more, 0 fewer; primary count unchanged.
+        alternates = injectFreeAlternate(constrained, free).alternates.slice(0, 2);
       }
     }
     return wrapNested(constrained, alternates, notes);
   }
   const free = elliott(childBars, sensitivity, { fineBars });
   if (constrained) {
+    if (free && staleNestedYields(free, constrained)) {
+      return yieldToFree(free, constrained, true);
+    }
     // Two-point nested count (first leg forming inside the parent
     // leg). Yield only to a LIVE standalone count that fits far
     // better; a stale/confirmed-ending one is the previous structure,

@@ -8,6 +8,12 @@ import {
   offViewArrow,
   type WaveLabelBox,
 } from "./waveLabels";
+import {
+  fmtProjectionRange,
+  projectWaveEnd,
+  waveInProgress,
+  type TimeProjection,
+} from "./timeProjection";
 
 export interface IndicatorBundle {
   bandMid: Series;
@@ -106,6 +112,9 @@ export interface OverlayWave {
   points: { t: number; price: number; label: string; idx?: number }[];
   dashed?: boolean;
   opacity?: number;
+  /** 기간 추정 window for this overlay's in-progress wave, shaded
+   *  vertically in the overlay color (e.g. 월봉 배경 Y파). */
+  projection?: TimeProjection;
 }
 
 interface Props {
@@ -1170,6 +1179,105 @@ export function ChartView(props: Props) {
     );
   };
 
+  // ---- 기간 추정 shading -------------------------------------------
+  // Expected-end window of the in-progress wave as a vertical band:
+  // 확장 구간 (fib 0.618~1.618) faint, 핵심 구간 stronger with dashed
+  // edges. Auxiliary guide only — the panel carries the arithmetic
+  // and the reliability caveat. When the core window is off the right
+  // edge (short timeframes), an edge tag points at it instead.
+  const mainProjection =
+    s.showElliott && el && waveInProgress(el.currentWave)
+      ? projectWaveEnd(el.points)
+      : null;
+  const renderProjection = (
+    p: TimeProjection,
+    color: string,
+    labelPrefix: string,
+    labelY: number,
+    key: string,
+  ) => {
+    const coreX1 = x(idxAtTimeFloat(p.coreStartT));
+    const coreX2 = x(idxAtTimeFloat(p.coreEndT));
+    const extX1 = x(idxAtTimeFloat(p.extStartT));
+    const extX2 = x(idxAtTimeFloat(p.extEndT));
+    if (extX2 < 0) return null; // window entirely in the past of the view
+    const range = fmtProjectionRange(p.coreStartT, p.coreEndT, p.granularity);
+    if (coreX1 > plotW) {
+      return (
+        <text
+          key={key}
+          x={plotW - 6}
+          y={labelY}
+          fill={color}
+          fontSize={10.5}
+          fontWeight={700}
+          textAnchor="end"
+          stroke="#000000"
+          strokeWidth={3}
+          paintOrder="stroke"
+          pointerEvents="none"
+        >
+          {labelPrefix}예상 종료 → {range}
+        </text>
+      );
+    }
+    const clampX = (v: number) => Math.max(0, Math.min(plotW, v));
+    const label = `${labelPrefix}예상 종료 ${range}`;
+    const labelW = estimateTextWidth(label, 10.5);
+    const labelX = Math.max(
+      labelW / 2 + 2,
+      Math.min(plotW - labelW / 2 - 2, (clampX(coreX1) + clampX(coreX2)) / 2),
+    );
+    return (
+      <g key={key} pointerEvents="none">
+        <rect
+          x={clampX(extX1)}
+          y={0}
+          width={Math.max(0, clampX(extX2) - clampX(extX1))}
+          height={plotH}
+          fill={color}
+          fillOpacity={0.05}
+        />
+        <rect
+          x={clampX(coreX1)}
+          y={0}
+          width={Math.max(0, clampX(coreX2) - clampX(coreX1))}
+          height={plotH}
+          fill={color}
+          fillOpacity={0.13}
+        />
+        {[coreX1, coreX2]
+          .filter((v) => v >= 0 && v <= plotW)
+          .map((v, i) => (
+            <line
+              key={i}
+              x1={v}
+              x2={v}
+              y1={0}
+              y2={plotH}
+              stroke={color}
+              strokeWidth={1}
+              strokeDasharray="4 4"
+              opacity={0.65}
+            />
+          ))}
+        <text
+          x={labelX}
+          y={labelY}
+          fill={color}
+          fontSize={10.5}
+          fontWeight={700}
+          textAnchor="middle"
+          stroke="#000000"
+          strokeWidth={3}
+          paintOrder="stroke"
+        >
+          {label}
+        </text>
+      </g>
+    );
+  };
+
   return (
     <div ref={wrapRef} className="relative h-full w-full min-w-0 select-none overflow-hidden">
       {size.w > 0 && (
@@ -1249,6 +1357,23 @@ export function ChartView(props: Props) {
             )}
           </g>
         )}
+
+        {/* 기간 추정 windows (behind candles): main count cyan,
+            monthly-background overlay in its own color below it */}
+        {mainProjection &&
+          renderProjection(mainProjection, "#22d3ee", "", plotH - 10, "proj-main")}
+        {s.showElliott &&
+          (props.overlayWaves ?? [])
+            .filter((ow) => ow.projection)
+            .map((ow) =>
+              renderProjection(
+                ow.projection as TimeProjection,
+                ow.color,
+                `(${ow.projection?.waveLabel ?? ""}) `,
+                plotH - 24,
+                `proj-${ow.id}`,
+              ),
+            )}
 
         {/* election markers (behind candles; labels drawn on top) */}
         {electionMarks.map((e) => (
