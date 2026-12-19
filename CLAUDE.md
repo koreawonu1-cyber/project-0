@@ -8,7 +8,7 @@
 - 소스: `~/workspace/ts-spaces/cateu-bunseog-saiteu/` (client/src, tests, package.json)
 - 공개 리포: github.com/koreawonu1-cyber/project-0 (매일 밤 자동 동기화, app.db·node_modules·비밀키 제외)
 - 기능: VWMA100 과매수/과매도 구름, VWAP 밴드, RSI, MACD, 엘리엇 1~5파+A~C 자동 라벨링(예외 수치·무효화선), 피보나치·추세선·텍스트 작도, 매수/매도/관망 제안(진입·목표·손절가), 알림, 파동 기간 추정(기간 동등성+피보나치 시간, 예상 종료 구간·차트 세로 음영, 보조 지표 표기)
-- 테스트: bun test 82개 통과 상태 유지 (elliott 67+benchmark 2+waveLabels 5+timeProjection 8)
+- 테스트: bun test 87개 통과 상태 유지 (elliott 67+benchmark 2+waveLabels 5+timeProjection 8+format 5)
 
 ## 현재 상태 (2026-12-15 마감)
 
@@ -53,6 +53,6 @@
 
 - 이 폴더(`~/workspace/ts-spaces/cateu-bunseog-saiteu/`)에서 Claude Code를 열면 이 `CLAUDE.md`를 자동으로 읽는다.
 - 시작 프롬프트 예시: "CLAUDE.md 인수인계 읽고, 남은 괴리 중 전문가 라벨 벤치마크부터 근본 원인 분석과 분해 검정 계획 세워줘. 수정 전 사전등록 기준 먼저 정해."
-- 테스트: `bun test` (82개 통과 유지), 타입체크: `bun run typecheck`
+- 테스트: `bun test` (87개 통과 유지), 타입체크: `bun run typecheck`
 - **발행 주의**: 이 폴더는 Muse 웹 아티팩트다. 소스를 직접 고쳐도 사이트에 바로 반영되지 않는다. `bun run build`로 발행되지 않으며, `.space-build/`를 손으로 고치지 말 것. 수정 후에는 Muse에게 아티팩트 재빌드/반영을 요청해야 실제 사이트에 올라간다. `app.db`는 건드리지 말 것.
 - 공개 리포 동기화는 매일 23:56 KST에 `client/src`, `tests`, `package.json`만 올린다. 이 `CLAUDE.md`는 현재 동기화 대상이 아니라 맥북에서 리포를 받아도 포함되지 않는다.

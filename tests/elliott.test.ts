@@ -3577,11 +3577,18 @@ describe("snapWavePoint", () => {
     expect(s.price).toBe(118);
   });
 
-  test("coarser chart (monthly): dot on the month candle's tip", () => {
+  test("coarser chart (monthly): fractional position, true pivot price", () => {
+    // Snapping to the month candle's tip collapsed every weekly
+    // pivot inside one month onto the same x at the month extreme
+    // (BTC weekly A-B-C on the Nov monthly candle, B drawn at the
+    // month high) and the wave read as broken. Coarser charts keep
+    // the true price and spread pivots by time inside the candle.
     const monthly: Bar[] = [bar(T0, 140, 70), bar(T0 + 30 * DAY, 120, 90)];
-    const s = snapWavePoint(monthly, weekly, T0 + 7 * DAY, 80, false);
-    expect(s.idx).toBe(0);
-    expect(s.price).toBe(70);
+    const a = snapWavePoint(monthly, weekly, T0, 100, false);
+    const b = snapWavePoint(monthly, weekly, T0 + 7 * DAY, 80, false);
+    expect(b.price).toBe(80);
+    expect(b.idx).toBeGreaterThan(a.idx);
+    expect(b.idx).toBeLessThan(1);
   });
 
   test("point outside displayed range keeps fractional position", () => {

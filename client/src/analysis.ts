@@ -1728,7 +1728,17 @@ export function wavePointIsHigh(
  * span [t, next source bar) and pick the actual extreme candle:
  * highest high for a high pivot, lowest low for a low pivot. The
  * returned price is that candle's own high/low, so the dot lands
- * exactly on its tip on every timeframe (finer, equal, or coarser).
+ * exactly on its tip on finer or equal timeframes.
+ *
+ * On a COARSER chart (weekly count on monthly bars, daily
+ * subdivision on weekly bars) that rule collapses every pivot
+ * inside one displayed candle onto the same x at that candle's
+ * extreme — measured live 2026-12-18, BTC's weekly A-B-C all sat
+ * on the November monthly candle with B drawn at the month high
+ * (61,420) instead of its true pivot (51,023), so the wave read
+ * as a broken vertical zigzag. There the pivot keeps its true
+ * price and takes the fractional time position inside the
+ * displayed candle, preserving pivot order along the leg.
  * Points outside the displayed range keep the fractional timestamp
  * position (they are off-screen anyway).
  */
@@ -1787,6 +1797,19 @@ export function snapWavePoint(
     }
   }
   if (best < 0) return { idx: idxAtTimeInBars(bars, t), price };
+  // Coarser displayed bars than the source span: fractional time
+  // position + true pivot price (see header). Spacing is the mean
+  // bar interval, which also absorbs weekend/holiday gaps on
+  // daily series (mean ~1.4d, still far below a weekly span).
+  const sourceSpan = Math.max(1, end - t);
+  const spacing =
+    bars.length > 1
+      ? ((bars[bars.length - 1]?.t ?? t) - (bars[0]?.t ?? t)) /
+        (bars.length - 1)
+      : sourceSpan;
+  if (spacing > sourceSpan * 1.5) {
+    return { idx: idxAtTimeInBars(bars, t), price };
+  }
   return { idx: best, price: bestPrice };
 }
 

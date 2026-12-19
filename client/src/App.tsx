@@ -1158,8 +1158,13 @@ function Terminal({ initial }: { initial: Persisted }) {
     // Past cycles from the beginning, chained into the reference
     // count's origin — the same chain on every timeframe.
     if (showHistoryWave && historyWeekly.length > 0) {
-      const pts: { t: number; price: number; idx: number; label: string }[] =
-        [];
+      const pts: {
+        t: number;
+        price: number;
+        idx: number;
+        label: string;
+        breakBefore?: boolean;
+      }[] = [];
       for (const cycle of historyWeekly) {
         cycle.points.forEach((pt, i) => {
           const prev = pts[pts.length - 1];
@@ -1179,6 +1184,13 @@ function Terminal({ initial }: { initial: Persisted }) {
               i === 0
                 ? `'${String(new Date(pt.t * 1000).getFullYear()).slice(2)}`
                 : "",
+            // A new cycle starting more than ~1 weekly bar after
+            // the previous cycle ended is a chain gap (no complete
+            // cycle counted in between — KOSPI 2022-09 → 2026-02):
+            // break the polyline instead of drawing a fabricated
+            // straight leg across the gap.
+            breakBefore:
+              i === 0 && prev != null && pt.t - prev.t > 10 * 86_400,
           });
         });
       }
@@ -1191,7 +1203,14 @@ function Terminal({ initial }: { initial: Persisted }) {
           origin.price,
           wavePointIsHigh(referenceEl?.points ?? [], 0),
         );
-        pts.push({ t: origin.t, price: s.price, idx: s.idx, label: "" });
+        const prev = pts[pts.length - 1];
+        pts.push({
+          t: origin.t,
+          price: s.price,
+          idx: s.idx,
+          label: "",
+          breakBefore: prev != null && origin.t - prev.t > 10 * 86_400,
+        });
       }
       out.unshift({
         id: "history",
@@ -1590,12 +1609,12 @@ function Terminal({ initial }: { initial: Persisted }) {
             <button
               type="button"
               aria-label="알림 목록 열기"
-              className="relative hidden whitespace-nowrap rounded-lg bg-[var(--surface2)] px-3 py-2 text-sm sm:block"
+              className="relative mr-1 hidden whitespace-nowrap rounded-lg bg-[var(--surface2)] px-3 py-2 text-sm sm:block"
               onClick={() => setTab("alerts")}
             >
               알림
               {unread > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 rounded-full bg-[var(--up)] px-1.5 text-[11px] font-bold text-white">
+                <span className="absolute -right-1 -top-1.5 rounded-full bg-[var(--up)] px-1.5 text-[11px] font-bold text-white">
                   {unread}
                 </span>
               )}
@@ -2407,7 +2426,9 @@ interface QuoteRow {
 }
 
 function Sparkline({ values, up }: { values: number[]; up: boolean }) {
-  if (values.length < 2) return <span className="hidden w-10 xl:block" />;
+  // Mobile rows only: the 296px desktop sidebar needs the width for
+  // the name + price (삼성바이오로직스 / 1,224,000 both broke).
+  if (values.length < 2) return <span className="block w-10 shrink-0 lg:hidden" />;
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const range = hi - lo || 1;
@@ -2415,7 +2436,7 @@ function Sparkline({ values, up }: { values: number[]; up: boolean }) {
     .map((v, i) => `${(i / (values.length - 1)) * 40},${20 - ((v - lo) / range) * 18}`)
     .join(" ");
   return (
-    <svg width={40} height={22} aria-hidden="true" className="hidden shrink-0 xl:block">
+    <svg width={40} height={22} aria-hidden="true" className="block shrink-0 lg:hidden">
       <polyline points={pts} fill="none" stroke={up ? "#f6465d" : "#3b82f6"} strokeWidth={1.4} />
     </svg>
   );
@@ -2506,15 +2527,15 @@ function Watchlist(props: {
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-left hover:bg-white/5"
                     onClick={() => props.onOpen(s.symbol)}
                   >
-                    <span className="min-w-[68px] flex-1">
+                    <span className="min-w-[84px] flex-1">
                       <span className={`block truncate text-[15px] lg:text-sm ${active ? "font-bold text-cyan-200" : ""}`}>
                         {s.name}
                       </span>
                       <span className="num block text-[11px] text-[var(--dim)]">{s.symbol}</span>
                     </span>
                     <Sparkline values={q?.spark ?? []} up={up} />
-                    <span className="num w-[78px] shrink-0 text-right">
-                      <span className="block text-sm">{fmtPrice(q?.price, q?.currency)}</span>
+                    <span className="num w-[84px] shrink-0 text-right">
+                      <span className="block whitespace-nowrap text-sm">{fmtPrice(q?.price, q?.currency)}</span>
                       <span
                         className="block text-[11px] font-semibold"
                         style={{ color: up ? "var(--up)" : "var(--down)" }}
@@ -2587,8 +2608,8 @@ function SignalPanel(props: {
   ) =>
     item ? (
       <div className="flex items-baseline justify-between gap-2 py-1">
-        <span className="text-[13px] text-[var(--dim)]">{label}</span>
-        <span className="text-right">
+        <span className="shrink-0 whitespace-nowrap text-[13px] text-[var(--dim)]">{label}</span>
+        <span className="min-w-0 text-right">
           <span className="num text-base font-bold" style={{ color }}>
             {fmtPrice(item.price, props.currency)}
             {s.entry && item.price !== s.entry.price && (
@@ -7759,9 +7780,9 @@ function WavePanel(props: {
       ) : (
         <>
           <div className="mt-2 rounded-xl bg-cyan-500/10 px-4 py-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xl font-black text-cyan-200">{el.currentWave}</span>
-              <span className="num shrink-0 text-xs text-cyan-300/80">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+              <span className="min-w-0 text-xl font-black text-cyan-200">{el.currentWave}</span>
+              <span className="num text-xs text-cyan-300/80">
                 규칙 적합 {el.score}점
                 <SubdivisionBadge el={el} className="ml-1" />
               </span>

@@ -108,8 +108,17 @@ export interface OverlayWave {
   caption: string;
   color: string;
   labelDy: number;
-  /** Empty label = vertex only (past-cycle chain), no dot/text. */
-  points: { t: number; price: number; label: string; idx?: number }[];
+  /** Empty label = vertex only (past-cycle chain), no dot/text.
+   *  breakBefore = start a new polyline segment here: past-cycle
+   *  chain gaps (no complete cycle found between two cycles) must
+   *  not be drawn as a straight leg across years of price action. */
+  points: {
+    t: number;
+    price: number;
+    label: string;
+    idx?: number;
+    breakBefore?: boolean;
+  }[];
   dashed?: boolean;
   opacity?: number;
   /** 기간 추정 window for this overlay's in-progress wave, shaded
@@ -249,7 +258,14 @@ export function ChartView(props: Props) {
     setDomainOverride(null);
   };
 
-  const axisW = size.w < 480 ? 56 : 66;
+  // Price-axis width follows the tick label length: sub-cent coins
+  // print 0.00000318 (10 chars) and overflowed the fixed 56px
+  // mobile axis off the right edge of the screen.
+  const axisLabelLen = fmtPrice(bars[n - 1]?.c, currency).length + 2;
+  const axisW = Math.max(
+    size.w < 480 ? 56 : 66,
+    Math.min(96, Math.ceil(axisLabelLen * 6.8) + 10),
+  );
   const timeH = 24;
   const plotW = size.w - axisW;
   const compact = size.w > 0 && size.w < 640;
@@ -955,6 +971,62 @@ export function ChartView(props: Props) {
     }
   }
 
+  // ---- live-extension geometry (shared by label obstacles below
+  // and the dashed segment drawn further down) ----------------------
+  // A count whose last pivot confirmed weeks ago drew its polyline
+  // ending mid-air, detached from current price — the wave read as
+  // 끊겼다. The unlabelled leg since that pivot is drawn dashed to
+  // the extreme price has actually printed, then a faint dotted
+  // tail to the last close. Display only: the count, its labels and
+  // its stale/직전 구조 verdict do not change, and the tag says
+  // 미확정/진행 중 so the segment is never read as a labeled wave.
+  // The main count has no age cap (전 종목 검수 2026-12-18: VIX
+  // 375일·구리 277일·IBIT 179일·달러엔 151일 된 마지막 피벗이
+  // 150일 캡에 걸려 그대로 끊겨 보였다). Overlay counts keep a
+  // 400일 cap so a long-dead parent (SOL monthly ending 2024-08)
+  // does not sprout a two-year dashed leg across the whole chart.
+  const extensionGeometry = (
+    lastIdx: number,
+    lastPrice: number,
+    lastT: number,
+    maxAgeDays = Infinity,
+  ): { extIdx: number; extPrice: number; up: boolean } | null => {
+    if (!bars.length || lastIdx >= n - 2) return null;
+    const lastBar = bars[n - 1];
+    if (!lastBar || lastBar.t - lastT > maxAgeDays * 86_400) return null;
+    const from = Math.max(0, Math.floor(lastIdx));
+    let hiIdx = from;
+    let loIdx = from;
+    for (let i = from; i < n; i++) {
+      const b = bars[i];
+      if (!b) continue;
+      if (b.h >= (bars[hiIdx]?.h ?? -Infinity)) hiIdx = i;
+      if (b.l <= (bars[loIdx]?.l ?? Infinity)) loIdx = i;
+    }
+    const up = lastBar.c >= lastPrice;
+    const extIdx = up ? hiIdx : loIdx;
+    const extPrice = up ? bars[extIdx]?.h : bars[extIdx]?.l;
+    if (extPrice == null) return null;
+    if (extIdx <= lastIdx + 0.5) {
+      // The extreme in the direction of travel is the pivot candle
+      // itself (price has not exceeded it since — 11 cases in the
+      // 2026-12-18 sweep, e.g. NAVER 1h B파). The line still ended
+      // at the dot, bars away from current price, so connect the
+      // pivot straight to the last close as the 미확정 구간.
+      return { extIdx: n - 1, extPrice: lastBar.c, up };
+    }
+    return { extIdx, extPrice, up };
+  };
+  const extensionTagPos = (
+    geo: { extIdx: number; extPrice: number; up: boolean },
+  ) => ({
+    tx: Math.min(plotW - 4, x(geo.extIdx) + 6),
+    ty: Math.max(
+      12,
+      Math.min(plotH - 4, y(geo.extPrice) + (geo.up ? -8 : 16)),
+    ),
+  });
+
   // ---- Elliott label placement -------------------------------------
   // Every wave label is placed through layoutWaveLabels: pivots
   // outside the viewport keep an edge tag with a direction arrow
@@ -1076,11 +1148,83 @@ export function ChartView(props: Props) {
       }
     }
   }
+  // 기간 추정 for the main count, computed here so its bottom label
+  // can join the label obstacles (rendered further down).
+  const mainProjection =
+    s.showElliott && el && waveInProgress(el.currentWave)
+      ? projectWaveEnd(el.points)
+      : null;
+  const projLabelText = (p: TimeProjection, labelPrefix: string) =>
+    `${labelPrefix}예상 종료 ${fmtProjectionRange(p.coreStartT, p.coreEndT, p.granularity)}${p.state === "overdue" ? " · 구간 경과" : ""}`;
+  const projLabelRect = (
+    p: TimeProjection,
+    labelPrefix: string,
+    labelY: number,
+  ) => {
+    const coreX1 = x(idxAtTimeFloat(p.coreStartT));
+    const coreX2 = x(idxAtTimeFloat(p.coreEndT));
+    if (x(idxAtTimeFloat(p.extEndT)) < 0) return null;
+    const label = projLabelText(p, labelPrefix);
+    const w = estimateTextWidth(label, 10.5) + 8;
+    if (coreX1 > plotW) {
+      return { x: plotW - 6 - w, y: labelY - 12, width: w, height: 16 };
+    }
+    const clampX = (v: number) => Math.max(0, Math.min(plotW, v));
+    const cx = Math.max(
+      w / 2 + 2,
+      Math.min(plotW - w / 2 - 2, (clampX(coreX1) + clampX(coreX2)) / 2),
+    );
+    return { x: cx - w / 2, y: labelY - 12, width: w, height: 16 };
+  };
+  // Fixed chart text that is not part of the placement pass — the
+  // live-extension tag (진행 중/미확정 구간), the invalidation label
+  // and the 기간 추정 labels — is an obstacle too: overlay captions
+  // (월봉 최상위 배경) used to land exactly on 진행 중 and both
+  // became unreadable.
+  const fixedTextObstacles: { x: number; y: number; width: number; height: number }[] = [];
+  if (s.showElliott && el && el.points.length > 0) {
+    const lastPt = el.points[el.points.length - 1];
+    if (lastPt) {
+      const geo = extensionGeometry(lastPt.idx, dispPriceOf(lastPt), lastPt.t);
+      if (geo) {
+        const tag = el.provisionalLast ? "진행 중" : "미확정 구간";
+        const { tx, ty } = extensionTagPos(geo);
+        const w = estimateTextWidth(tag, 10.5) + 8;
+        fixedTextObstacles.push({ x: tx - w, y: ty - 12, width: w, height: 16 });
+      }
+    }
+    if (el.invalidation) {
+      const iy = y(el.invalidation.price);
+      const clampedY = Math.max(12, Math.min(plotH - 4, iy));
+      const text = `${el.invalidation.kind === "form" ? "형태 확정선" : "무효화선"} ${fmtPrice(el.invalidation.price, currency)}`;
+      fixedTextObstacles.push({
+        x: 2,
+        y: (clampedY - 5 < 10 ? clampedY + 12 : clampedY - 5) - 12,
+        width: estimateTextWidth(text, 11) + 16,
+        height: 16,
+      });
+    }
+    if (mainProjection) {
+      const r = projLabelRect(mainProjection, "", plotH - 10);
+      if (r) fixedTextObstacles.push(r);
+    }
+    for (const ow of props.overlayWaves ?? []) {
+      if (ow.projection) {
+        const r = projLabelRect(
+          ow.projection,
+          `(${ow.projection.waveLabel}) `,
+          plotH - 24,
+        );
+        if (r) fixedTextObstacles.push(r);
+      }
+    }
+  }
   // UI chrome over the plot corners (OHLC legend top-left, wave
   // toggle pills / 표시 button top-right) is an obstacle: edge tags
   // for off-view pivots used to clamp into exactly those corners
   // and hide under the legend.
   const labelObstacles = [
+    ...fixedTextObstacles,
     {
       x: 0,
       y: 0,
@@ -1179,16 +1323,54 @@ export function ChartView(props: Props) {
     );
   };
 
+  // ---- live extension past the last pivot (geometry above) --------
+  const liveExtension = (
+    lastIdx: number,
+    lastPrice: number,
+    lastT: number,
+    color: string,
+    tag: string | null,
+    key: string,
+    maxAgeDays = Infinity,
+  ) => {
+    const geo = extensionGeometry(lastIdx, lastPrice, lastT, maxAgeDays);
+    const lastBar = bars[n - 1];
+    if (!geo || !lastBar) return null;
+    const { extIdx, extPrice } = geo;
+    const tagPos = extensionTagPos(geo);
+    return (
+      <g key={key} pointerEvents="none" clipPath="url(#wavePlotClip)">
+        <line
+          x1={x(lastIdx)} y1={y(lastPrice)} x2={x(extIdx)} y2={y(extPrice)}
+          stroke={color} strokeWidth={1.4} strokeDasharray="3 4" opacity={0.75}
+        />
+        {extIdx < n - 1 && (
+          <line
+            x1={x(extIdx)} y1={y(extPrice)} x2={x(n - 1)} y2={y(lastBar.c)}
+            stroke={color} strokeWidth={1} strokeDasharray="1 4" opacity={0.45}
+          />
+        )}
+        {tag && (
+          <text
+            x={tagPos.tx}
+            y={tagPos.ty}
+            fill={color} fontSize={10.5} fontWeight={700} textAnchor="end"
+            stroke="#000000" strokeWidth={3} paintOrder="stroke"
+          >
+            {tag}
+          </text>
+        )}
+      </g>
+    );
+  };
+
   // ---- 기간 추정 shading -------------------------------------------
   // Expected-end window of the in-progress wave as a vertical band:
   // 확장 구간 (fib 0.618~1.618) faint, 핵심 구간 stronger with dashed
   // edges. Auxiliary guide only — the panel carries the arithmetic
   // and the reliability caveat. When the core window is off the right
   // edge (short timeframes), an edge tag points at it instead.
-  const mainProjection =
-    s.showElliott && el && waveInProgress(el.currentWave)
-      ? projectWaveEnd(el.points)
-      : null;
+  // (mainProjection itself is computed with the label obstacles.)
   const renderProjection = (
     p: TimeProjection,
     color: string,
@@ -1218,11 +1400,12 @@ export function ChartView(props: Props) {
           pointerEvents="none"
         >
           {labelPrefix}예상 종료 → {range}
+          {p.state === "overdue" ? " · 구간 경과" : ""}
         </text>
       );
     }
     const clampX = (v: number) => Math.max(0, Math.min(plotW, v));
-    const label = `${labelPrefix}예상 종료 ${range}`;
+    const label = projLabelText(p, labelPrefix);
     const labelW = estimateTextWidth(label, 10.5);
     const labelX = Math.max(
       labelW / 2 + 2,
@@ -1534,15 +1717,26 @@ export function ChartView(props: Props) {
           </>
         )}
 
-        {/* stage markers */}
+        {/* stage markers — suppressed where they would land on a
+            placed wave label (the wave tag wins; the marker is
+            redundant with the band colour) */}
         {stageMarkers.map((m) => {
           const b = bars[m.idx];
           if (!b) return null;
           const yy = Math.max(12, Math.min(plotH - 4, m.hot ? y(b.h) - 10 : y(b.l) + 18));
+          const cx = Math.max(38, Math.min(plotW - 38, x(m.idx)));
+          const text = `${m.hot ? "▲" : "▼"} ${size.w < 480 ? `${m.hot ? "과매수" : "과매도"}${m.stage}` : `${m.hot ? "과매수" : "과매도"} ${m.stage}단계`}`;
+          const w = estimateTextWidth(text, 10) + 6;
+          const collides = placedWaveLabels.some(
+            (l) =>
+              Math.abs(l.lx - cx) < (l.width + w) / 2 &&
+              Math.abs(l.ly - (yy - 4)) < (l.height + 14) / 2,
+          );
+          if (collides) return null;
           return (
             <g key={`${m.idx}-${m.stage}`}>
-              <text x={Math.max(38, Math.min(plotW - 38, x(m.idx)))} y={yy} fill={m.hot ? UP : DOWN} fontSize={10} fontWeight={700} textAnchor="middle" stroke="#000000" strokeWidth={3} paintOrder="stroke">
-                {m.hot ? "▲" : "▼"} {size.w < 480 ? `${m.hot ? "과매수" : "과매도"}${m.stage}` : `${m.hot ? "과매수" : "과매도"} ${m.stage}단계`}
+              <text x={cx} y={yy} fill={m.hot ? UP : DOWN} fontSize={10} fontWeight={700} textAnchor="middle" stroke="#000000" strokeWidth={3} paintOrder="stroke">
+                {text}
               </text>
             </g>
           );
@@ -1568,18 +1762,41 @@ export function ChartView(props: Props) {
               firstIn >= 0 && lastIn >= firstIn
                 ? ptsAll.slice(Math.max(0, firstIn - 1), Math.min(ptsAll.length, lastIn + 2))
                 : [];
+            // Split at breakBefore (past-cycle chain gaps): a
+            // straight segment across a multi-year gap fabricates
+            // a leg that was never counted.
+            const segments: (typeof pts)[] = [];
+            for (const p of pts) {
+              if (p.breakBefore || segments.length === 0) segments.push([p]);
+              else segments[segments.length - 1]?.push(p);
+            }
+            const lastPt = ptsAll[ptsAll.length - 1];
             return (
               <g key={ow.id} opacity={ow.opacity ?? 0.85}>
-                {pts.length >= 2 && (
-                  <polyline
-                    points={pts.map((p) => `${x(p.idx)},${y(p.price)}`).join(" ")}
-                    fill="none"
-                    stroke={ow.color}
-                    strokeWidth={1.3}
-                    strokeDasharray={ow.dashed === false ? undefined : "6 3"}
-                    clipPath="url(#wavePlotClip)"
-                  />
-                )}
+                {segments
+                  .filter((seg) => seg.length >= 2)
+                  .map((seg, si) => (
+                    <polyline
+                      key={si}
+                      points={seg.map((p) => `${x(p.idx)},${y(p.price)}`).join(" ")}
+                      fill="none"
+                      stroke={ow.color}
+                      strokeWidth={1.3}
+                      strokeDasharray={ow.dashed === false ? undefined : "6 3"}
+                      clipPath="url(#wavePlotClip)"
+                    />
+                  ))}
+                {(ow.id.startsWith("child") || ow.id.startsWith("parent")) &&
+                  lastPt &&
+                  liveExtension(
+                    lastPt.idx,
+                    lastPt.price,
+                    lastPt.t,
+                    ow.color,
+                    null,
+                    `ext-${ow.id}`,
+                    400,
+                  )}
                 {waveLabelSpecs
                   .filter((spec) => spec.owId === ow.id)
                   .map(renderWaveLabel)}
@@ -1627,6 +1844,18 @@ export function ChartView(props: Props) {
               opacity={0.9}
               clipPath="url(#wavePlotClip)"
             />
+            {(() => {
+              const last = el.points[el.points.length - 1];
+              if (!last) return null;
+              return liveExtension(
+                last.idx,
+                dispPriceOf(last),
+                last.t,
+                "#22d3ee",
+                el.provisionalLast ? "진행 중" : "미확정 구간",
+                "main-live-ext",
+              );
+            })()}
             {el.invalidation &&
               (() => {
                 // A far invalidation line is outside the plot domain;

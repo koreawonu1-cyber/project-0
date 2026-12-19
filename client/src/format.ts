@@ -1,7 +1,23 @@
 export function fmtPrice(v: number | null | undefined, currency = ""): string {
   if (v == null || !Number.isFinite(v)) return "-";
   const abs = Math.abs(v);
-  const digits = currency === "KRW" || abs >= 1000 ? 0 : abs >= 100 ? 1 : abs >= 1 ? 2 : 4;
+  // Magnitude-based digits: a flat 4 decimals printed SHIB
+  // (0.00000319) as 0.0000 everywhere — header, axis, targets.
+  // Sub-0.01 prices keep ~3 significant figures instead. KRW
+  // integer pricing applies only at won-stock magnitudes so
+  // 엔/원 (~8.6) does not round to 9.
+  const digits =
+    abs === 0
+      ? 0
+      : (currency === "KRW" && abs >= 100) || abs >= 1000
+        ? 0
+        : abs >= 100
+          ? 1
+          : abs >= 1
+            ? 2
+            : abs >= 0.01
+              ? 4
+              : Math.min(10, Math.ceil(-Math.log10(abs)) + 2);
   return v.toLocaleString("ko-KR", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,

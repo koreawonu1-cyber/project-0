@@ -39,14 +39,17 @@ function overlapArea(
   a: { lx: number; ly: number; width: number; height: number },
   b: { lx: number; ly: number; width: number; height: number },
 ): number {
+  // +5 padding: tags whose boxes merely touch (2px gap) read as
+  // one stacked blob at the plot edge (←B over ←3), so placement
+  // keeps a visible minimum gap between neighbouring tags.
   const ox =
     Math.min(a.lx + a.width / 2, b.lx + b.width / 2) -
     Math.max(a.lx - a.width / 2, b.lx - b.width / 2) +
-    2;
+    5;
   const oy =
     Math.min(a.ly + a.height / 2, b.ly + b.height / 2) -
     Math.max(a.ly - a.height / 2, b.ly - b.height / 2) +
-    2;
+    5;
   return ox > 0 && oy > 0 ? ox * oy : 0;
 }
 
@@ -100,8 +103,8 @@ export function layoutWaveLabels(
     const candidates: { lx: number; ly: number; cost: number }[] = [];
     for (let dyStep = -10; dyStep <= 10; dyStep++) {
       for (let dxStep = -4; dxStep <= 4; dxStep++) {
-        const dx = dxStep * (box.width + 8);
-        const dy = dyStep * (box.height + 4);
+        const dx = dxStep * (box.width + 10);
+        const dy = dyStep * (box.height + 7);
         const lx = wantX + dx;
         const ly = wantY + dy;
         if (lx - halfW < 0 || lx + halfW > plotW) continue;
